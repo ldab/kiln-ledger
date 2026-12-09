@@ -1,0 +1,21 @@
+# Changelog
+
+## 0.3.1
+
+- Add a witness-cone icon and wordmark for the Home Assistant app store.
+- Add a browser icon and document installation from the public repository.
+- No changes to the database or existing firing records.
+
+## 0.3.0
+
+- Show firing history first, with compact List and larger Photos views.
+- Move the firing form behind a Log firing button.
+
+## 0.2.0
+
+- Follow Home Assistant’s theme.
+- Add saved kilns and optional schedules, and compress photos before upload when supported.
+
+## 0.1.0
+
+- Log cone photos, dates, kilns, schedules and notes in a local SQLite database.

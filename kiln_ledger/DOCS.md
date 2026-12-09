@@ -9,3 +9,8 @@ review past firings. Tap a photo to see it larger.
 Entries and photos stay on this Home Assistant instance. Include Kiln Ledger in
 Home Assistant backups. No configuration is required. This app does not monitor
 or control your kiln.
+
+## Help
+
+See the [installation guide and changelog](https://github.com/ldab/kiln-ledger).
+For a bug or feature request, open a [GitHub issue](https://github.com/ldab/kiln-ledger/issues/new/choose).

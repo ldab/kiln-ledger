@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Kiln Ledger</title>
+  <rect x="4" y="4" width="120" height="120" rx="27" fill="#204b45"/>
+  <path d="M37 24h43l15 15v55a9 9 0 0 1-9 9H37a9 9 0 0 1-9-9V33a9 9 0 0 1 9-9Z" fill="#fff5e3"/>
+  <path d="M80 24v11a4 4 0 0 0 4 4h11Z" fill="#e1cfb0"/>
+  <path d="M41 78c4-13 9-26 14-29 7-5 15 0 24 11l-5 4c-6-6-10-8-13-6-4 3-5 9-5 20Z" fill="#a84328"/>
+  <path d="M66 78h15M42 89h39" stroke="#477268" stroke-width="4" stroke-linecap="round"/>
+</svg>
