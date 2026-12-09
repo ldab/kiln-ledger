@@ -43,7 +43,7 @@ async function smallerPhoto(file) {
 }
 
 const form = document.getElementById("firing");
-if ("FormDataEvent" in window && typeof form.requestSubmit === "function") {
+if (form && "FormDataEvent" in window && typeof form.requestSubmit === "function") {
   let ready = false;
   form.addEventListener("submit", async event => {
     if (ready) return;

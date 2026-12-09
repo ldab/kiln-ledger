@@ -97,35 +97,19 @@ def create_app(data_dir=None, ingress_only=True):
         except (ValueError, TypeError):
             return None
 
-    def show(form=None, error=None, status=200, open_choice=None):
-        kiln = request.args.get("kiln", "").strip()[:80]
-        try:
-            page = min(100000, max(1, int(request.args.get("page", "1"))))
-        except ValueError:
-            page = 1
-        query = "SELECT id, fired_on, kiln, schedule, notes FROM firings"
-        args = ()
-        if kiln:
-            query += " WHERE kiln = ? COLLATE NOCASE"
-            args = (kiln,)
+    def render_log(form=None, error=None, status=200, open_choice=None):
         with closing(db()) as conn:
-            rows = conn.execute(query + " ORDER BY fired_on DESC, id DESC LIMIT 25 OFFSET ?",
-                                (*args, (page - 1) * 24)).fetchall()
             choices = {
                 kind: conn.execute("SELECT id, value FROM choices WHERE kind = ? ORDER BY value", (kind,)).fetchall()
                 for kind in ("kiln", "schedule")
             }
         if form is None:
             form = {
-                "kiln_id": choice_id(request.args.get("kiln_id")) or next(
-                    (item["id"] for item in choices["kiln"] if item["value"].casefold() == kiln.casefold()), None
-                ),
+                "kiln_id": choice_id(request.args.get("kiln_id")),
                 "schedule_id": choice_id(request.args.get("schedule_id")),
             }
-        return render_template("index.html", rows=rows[:24], kilns=choices["kiln"],
-                               schedules=choices["schedule"], kiln=kiln, page=page,
-                               has_next=len(rows) > 24, csrf=token(), error=error,
-                               form=form, open_choice=open_choice), status
+        return render_template("log.html", kilns=choices["kiln"], schedules=choices["schedule"],
+                               csrf=token(), error=error, form=form, open_choice=open_choice), status
 
     @app.after_request
     def headers(response):
@@ -139,28 +123,52 @@ def create_app(data_dir=None, ingress_only=True):
 
     @app.get("/")
     def index():
-        return show()
+        requested_view = request.args.get("view")
+        if requested_view in ("list", "photos"):
+            session["history_view"] = requested_view
+        view = session.get("history_view", "list")
+        kiln = request.args.get("kiln", "").strip()[:80]
+        try:
+            page = min(100000, max(1, int(request.args.get("page", "1"))))
+        except ValueError:
+            page = 1
+        query = "SELECT id, fired_on, kiln, schedule, notes FROM firings"
+        args = ()
+        if kiln:
+            query += " WHERE kiln = ? COLLATE NOCASE"
+            args = (kiln,)
+        with closing(db()) as conn:
+            rows = conn.execute(query + " ORDER BY fired_on DESC, id DESC LIMIT 25 OFFSET ?",
+                                (*args, (page - 1) * 24)).fetchall()
+            kilns = conn.execute("SELECT id, value FROM choices WHERE kind = 'kiln' ORDER BY value").fetchall()
+        selected = next((item["id"] for item in kilns if item["value"].casefold() == kiln.casefold()), None)
+        return render_template("index.html", rows=rows[:24], kilns=kilns, kiln=kiln, page=page,
+                               view=view, has_next=len(rows) > 24, selected_kiln=selected)
+
+    @app.get("/log")
+    def log():
+        return render_log()
 
     @app.post("/choices/<kind>")
     def add_choice(kind):
         if kind not in ("kiln", "schedule"):
             abort(404)
         if not valid_token():
-            return show(error="This form expired. Reload the page and try again.", status=403)
+            return render_log(error="This form expired. Reload the page and try again.", status=403)
         value = request.form.get("value", "").strip()
         limit = 80 if kind == "kiln" else 4000
         if not value or len(value) > limit:
-            return show(error=f"Enter a {kind} of at most {limit} characters.", status=400,
+            return render_log(error=f"Enter a {kind} of at most {limit} characters.", status=400,
                         open_choice=kind)
         with closing(db()) as conn, conn:
             conn.execute("INSERT OR IGNORE INTO choices (kind, value) VALUES (?, ?)", (kind, value))
             saved = conn.execute("SELECT id FROM choices WHERE kind = ? AND value = ?", (kind, value)).fetchone()
-        return redirect(url_for("index", **{f"{kind}_id": saved["id"]}), code=303)
+        return redirect(url_for("log", **{f"{kind}_id": saved["id"]}), code=303)
 
     @app.post("/firings")
     def add_firing():
         if not valid_token():
-            return show(error="This form expired. Reload the page and try again.", status=403)
+            return render_log(error="This form expired. Reload the page and try again.", status=403)
         values = {k: request.form.get(k, "").strip() for k in ("fired_on", "notes")}
         values["kiln_id"] = choice_id(request.form.get("kiln_id"))
         schedule_field = request.form.get("schedule_id", "")
@@ -170,28 +178,28 @@ def create_app(data_dir=None, ingress_only=True):
             if actual.isoformat() != values["fired_on"]:
                 raise ValueError
         except ValueError:
-            return show(values, "Enter a valid firing date.", 400)
+            return render_log(values, "Enter a valid firing date.", 400)
         with closing(db()) as conn:
             kiln = conn.execute("SELECT value FROM choices WHERE kind = 'kiln' AND id = ?", (values["kiln_id"],)).fetchone()
             schedule = conn.execute("SELECT value FROM choices WHERE kind = 'schedule' AND id = ?", (values["schedule_id"],)).fetchone()
         if kiln is None:
-            return show(values, "Choose a saved kiln or add one first.", 400)
+            return render_log(values, "Choose a saved kiln or add one first.", 400)
         if schedule_field and schedule is None:
-            return show(values, "Choose a saved schedule or leave it blank.", 400)
+            return render_log(values, "Choose a saved schedule or leave it blank.", 400)
         if len(values["notes"]) > 4000:
-            return show(values, "Notes can be up to 4,000 characters.", 400)
+            return render_log(values, "Notes can be up to 4,000 characters.", 400)
         photo = request.files.get("photo")
         if not photo or not photo.filename:
-            return show(values, "Choose a cone photo.", 400)
+            return render_log(values, "Choose a cone photo.", 400)
         photo.stream.seek(0, os.SEEK_END)
         size = photo.stream.tell()
         photo.stream.seek(0)
         if size > LIMIT:
-            return show(values, "Choose an image under 48 MB.", 413)
+            return render_log(values, "Choose an image under 48 MB.", 413)
         try:
             with Image.open(photo.stream, formats=("JPEG", "PNG", "WEBP", "HEIF")) as original:
                 if original.width * original.height > MAX_PIXELS:
-                    return show(values, "This photo has too many pixels. Try a smaller copy.", 400)
+                    return render_log(values, "This photo has too many pixels. Try a smaller copy.", 400)
                 picture = ImageOps.exif_transpose(original)
                 picture.thumbnail((PHOTO_EDGE, PHOTO_EDGE), Image.Resampling.LANCZOS)
                 rgb = picture.convert("RGB")
@@ -199,7 +207,7 @@ def create_app(data_dir=None, ingress_only=True):
                 encoded = BytesIO()
                 rgb.save(encoded, "JPEG", quality=84, optimize=True)
         except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
-            return show(values, "That photo couldn’t be read. Try a JPEG, PNG, WebP or HEIC.", 400)
+            return render_log(values, "That photo couldn’t be read. Try a JPEG, PNG, WebP or HEIC.", 400)
         with closing(db()) as conn, conn:
             conn.execute("INSERT INTO firings (fired_on, kiln, schedule, notes, photo) VALUES (?,?,?,?,?)",
                          (values["fired_on"], kiln["value"], schedule["value"] if schedule else "", values["notes"], encoded.getvalue()))
@@ -207,7 +215,7 @@ def create_app(data_dir=None, ingress_only=True):
 
     @app.errorhandler(413)
     def too_large(_):
-        return show(error="The upload is too large. Choose a photo under 48 MB.", status=413)
+        return render_log(error="The upload is too large. Choose a photo under 48 MB.", status=413)
 
     @app.get("/photos/<int:entry_id>")
     def image(entry_id):

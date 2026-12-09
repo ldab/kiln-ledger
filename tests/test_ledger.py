@@ -25,7 +25,7 @@ class LedgerTest(unittest.TestCase):
 
     @staticmethod
     def csrf(client, **options):
-        return re.search(rb'name="csrf" value="([^"]+)', client.get("/", **options).data)[1].decode()
+        return re.search(rb'name="csrf" value="([^"]+)', client.get("/log", **options).data)[1].decode()
 
     def add_choice(self, client, kind, value, **options):
         response = client.post(f"/choices/{kind}", data={
@@ -60,6 +60,22 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(img.content_type, "image/jpeg")
         self.assertEqual(Image.open(BytesIO(img.data)).size, (1600, 667))
         self.assertEqual(reopened.get("/photos/999").status_code, 404)
+
+    def test_history_first_view_toggle_and_return_from_log(self):
+        kiln = self.add_choice(self.client, "kiln", "Big kiln")
+        home = self.client.get("/")
+        self.assertIn(b'class="records list"', home.data)
+        self.assertNotIn(b'id="firing"', home.data)
+        self.assertIn(b'href="/log"', home.data)
+        self.assertIn(b'id="firing"', self.client.get("/log").data)
+        photos = self.client.get("/?kiln=Big+kiln&view=photos")
+        self.assertIn(b'class="records photos"', photos.data)
+        self.assertIn(b'href="/log?kiln_id=', photos.data)
+        result = self.submit(self.client, kiln, follow_redirects=True)
+        self.assertIn(b'class="records photos"', result.data)
+        self.assertIn(b'Big kiln', result.data)
+        self.assertNotIn(b'id="firing"', result.data)
+        self.assertIn(b'class="records list"', self.client.get("/?view=list").data)
 
     def test_choice_validation(self):
         kiln = self.add_choice(self.client, "kiln", "Big kiln")
@@ -98,10 +114,10 @@ class LedgerTest(unittest.TestCase):
             db.execute("INSERT INTO firings VALUES (?, ?, ?, ?, ?, ?)",
                        (1, "2026-12-08", "Old kiln", "Old program", "Old notes", self.photo().getvalue()))
         upgraded = create_app(self.data.name, ingress_only=False).test_client()
-        html = upgraded.get("/").data
-        self.assertRegex(html, rb'<option value="\d+"[^>]*>Old kiln</option>')
-        self.assertRegex(html, rb'<option value="\d+"[^>]*>Old program</option>')
-        self.assertIn(b"Old notes", html)
+        log_html = upgraded.get("/log").data
+        self.assertRegex(log_html, rb'<option value="\d+"[^>]*>Old kiln</option>')
+        self.assertRegex(log_html, rb'<option value="\d+"[^>]*>Old program</option>')
+        self.assertIn(b"Old notes", upgraded.get("/").data)
         self.assertEqual(upgraded.get("/photos/1").data, self.photo().getvalue())
 
     def test_ingress_prefix_and_peer(self):

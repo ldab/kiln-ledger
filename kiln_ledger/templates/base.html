@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kiln Ledger</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='ledger.css') }}">
+  <script defer src="{{ url_for('static', filename='ledger.js') }}"></script>
+</head>
+<body>
+<main>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

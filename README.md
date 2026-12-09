@@ -1,5 +1,8 @@
 # Kiln Ledger
 
+History opens in a compact list. Use **Photos** for larger images or
+**Log firing** to open the entry form.
+
 A small firing log for Home Assistant OS. Save an Orton witness cone photo with
 the firing date, kiln, schedule actually used, and optional notes. Browse firing
 history by kiln. Add reusable kilns and schedules from the log form.

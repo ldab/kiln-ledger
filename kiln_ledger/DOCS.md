@@ -1,3 +1,6 @@
+History opens in a compact list. Switch to **Photos** for larger images, or
+select **Log firing** to open the form.
+
 Open **Kiln Ledger** from Home Assistant. Choose a witness cone photo, enter the
 firing date, and choose a saved kiln. Schedule and notes are optional.
 Use **Add kiln** or **Add schedule** to save reusable choices. Use the kiln filter to
