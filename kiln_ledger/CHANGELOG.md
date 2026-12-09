@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- Add a temporary, optional plain history test to isolate the iPhone blank screen. The normal history stays unchanged.
+
 ## 0.5.1
 
 - Use browser light and dark mode without reading Home Assistant’s parent page, to isolate an iPhone blank-panel issue.

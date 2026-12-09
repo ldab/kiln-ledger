@@ -152,6 +152,18 @@ def create_app(data_dir=None, ingress_only=True):
 
     @app.get("/")
     def index():
+        if (plain := request.args.get("plain_history")) in ("0", "1"):
+            if plain == "1":
+                session["plain_history"] = True
+            else:
+                session.pop("plain_history", None)
+            return redirect(url_for("index"), code=303)
+        if session.get("plain_history"):
+            with closing(db()) as conn:
+                rows = conn.execute(
+                    "SELECT fired_on, kiln FROM firings ORDER BY fired_on DESC, id DESC LIMIT 24"
+                ).fetchall()
+            return render_template("plain.html", rows=rows)
         requested_view = request.args.get("view")
         if requested_view == "photos":
             requested_view = "grid"

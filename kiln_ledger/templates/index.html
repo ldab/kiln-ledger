@@ -63,6 +63,7 @@
     {% if page > 1 %}<a href="{{ url_for('index', kiln=kiln, page=page-1, view=view) }}">Newer firings</a>{% endif %}
     {% if has_next %}<a href="{{ url_for('index', kiln=kiln, page=page+1, view=view) }}">Older firings</a>{% endif %}
   </nav>{% endif %}
+  <footer class="pages"><a class="optional" href="{{ url_for('index', plain_history=1) }}">Plain history test</a></footer>
   <dialog id="photo-viewer" aria-labelledby="photo-title">
     <div class="history-heading">
       <h2 id="photo-title">Cone photo</h2>
