@@ -10,24 +10,30 @@
   </header>
   <div class="history">
     <nav class="view-switch" aria-label="History view">
+      <div class="view-options">
       {% for mode in views %}
-        <a class="button" href="{{ url_for('index', view=mode, kiln=kiln, cone=cone, page=page) }}"{% if view == mode %} aria-current="true"{% endif %}>{{ mode|capitalize }}</a>
+        <a class="view-option" href="{{ url_for('index', view=mode, kiln=kiln, cone=cone, page=page) }}"{% if view == mode %} aria-current="true"{% endif %}>{{ mode|capitalize }}</a>
       {% endfor %}
+      </div>
       <a class="manage-link" href="{{ url_for('manage') }}">Manage</a>
     </nav>
     {% if kilns %}
     <form class="filter" method="get" action="{{ url_for('index') }}">
       <input type="hidden" name="view" value="{{ view }}">
+      <div class="filter-field">
       <label for="filter">Kiln</label>
       <select id="filter" name="kiln">
         <option value="">All kilns</option>
         {% for k in kilns %}<option value="{{ k.value }}"{% if selected_kiln == k.id %} selected{% endif %}>{{ k.value }}</option>{% endfor %}
       </select>
+      </div>
+      <div class="filter-field">
       <label for="cone-filter">Cone</label>
       <select id="cone-filter" name="cone">
         <option value="">All cones</option>
         {% for value in cones %}<option value="{{ value }}"{% if value|lower == cone|lower %} selected{% endif %}>{{ value }}</option>{% endfor %}
       </select>
+      </div>
       <button type="submit">Filter</button>
     </form>
     {% endif %}
@@ -42,27 +48,23 @@
       <span class="photo-missing">No photo</span>
       {% endif %}
       <div class="details">
-        {% if view != 'grid' %}
-          <div class="record-heading">
-            <h3>{{ row.kiln }}</h3>
-            <time datetime="{{ row.fired_on }}">{{ row.fired_on }}</time>
-            {% if row.cone %}<span class="energy">Cone {{ row.cone }}</span>{% endif %}
-            {% if row.energy_wh is not none %}<span class="energy">{{ row.energy_wh|kwh }} kWh</span>{% endif %}
-          </div>
-          {% if row.schedule or row.notes %}
-            <details class="record-details">
-              <summary>{{ (row.schedule or row.notes)|replace('\n', ' ')|truncate(64, true) }}</summary>
-              {{ details(row) }}
-            </details>
-          {% endif %}
-        {% else %}
-          <time datetime="{{ row.fired_on }}">{{ row.fired_on }}</time>
+        <div class="record-top">
           <h3>{{ row.kiln }}</h3>
-          {% if row.cone %}<p class="energy">Cone {{ row.cone }}</p>{% endif %}
-          {% if row.energy_wh is not none %}<p class="energy">{{ row.energy_wh|kwh }} kWh</p>{% endif %}
+          <a class="edit-firing" href="{{ url_for('edit_firing', entry_id=row.id) }}" aria-label="Edit firing for {{ row.kiln }}, {{ row.fired_on }}">Edit</a>
+        </div>
+        <div class="record-meta">
+          <time datetime="{{ row.fired_on }}">{{ row.fired_on }}</time>
+          {% if row.cone %}<span class="cone">Cone {{ row.cone }}</span>{% endif %}
+          {% if row.energy_wh is not none %}<span class="energy">{{ row.energy_wh|kwh }} kWh</span>{% endif %}
+        </div>
+        {% if view == 'grid' %}
           {{ details(row) }}
+        {% elif row.schedule or row.notes %}
+          <details class="record-details">
+            <summary>{{ (row.schedule or row.notes)|replace('\n', ' ')|truncate(64, true) }}</summary>
+            {{ details(row) }}
+          </details>
         {% endif %}
-        <a class="edit-firing" href="{{ url_for('edit_firing', entry_id=row.id) }}" aria-label="Edit firing for {{ row.kiln }}, {{ row.fired_on }}">Edit</a>
       </div>
     </article>
     {% endfor %}

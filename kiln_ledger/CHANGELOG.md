@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- Refine the history layout and light/dark styling. Keep cone photos uncropped, group view controls, and make the metadata easier to scan.
+- Add Orton cone 05½ and order the filter by cone number rather than text.
+
 ## 0.7.0
 
 - Apply history filters as soon as a kiln or cone is selected.

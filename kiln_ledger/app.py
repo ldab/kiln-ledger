@@ -17,7 +17,11 @@ LIMIT = 48 * 1024 * 1024
 MAX_PIXELS = 60_000_000
 PHOTO_EDGE = 1600
 ENERGY = re.compile(r"[0-9]{1,6}(?:[.,][0-9]{1,3})?")
-CONE_OPTIONS = tuple(f"0{n}" for n in range(22, 0, -1)) + ("1", "2", "3", "4", "5", "5½") + tuple(str(n) for n in range(6, 43))
+CONE_OPTIONS = (
+    tuple(f"0{n}" for n in range(22, 5, -1))
+    + ("05½", "05", "04", "03", "02", "01", "1", "2", "3", "4", "5", "5½")
+    + tuple(str(n) for n in range(6, 43))
+)
 CHOICE_LIMITS = {"kiln": 80, "schedule": 4000}
 HISTORY_VIEWS = ("list", "cards", "grid")
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
@@ -194,6 +198,8 @@ def create_app(data_dir=None, ingress_only=True):
                 SELECT min(cone) FROM firings WHERE cone <> ''
                 GROUP BY cone COLLATE NOCASE ORDER BY min(cone) COLLATE NOCASE
             """)]
+        cone_order = {value: index for index, value in enumerate(CONE_OPTIONS)}
+        cones.sort(key=lambda value: cone_order.get(value, len(cone_order)))
         if cone and not any(value.casefold() == cone.casefold() for value in cones):
             cones.append(cone)
         selected = next((item["id"] for item in kilns if item["value"].casefold() == kiln.casefold()), None)

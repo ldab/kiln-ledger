@@ -265,6 +265,22 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(self.client.post("/firings/1/edit", data=form).status_code, 303)
         self.assertEqual(self.client.post("/firings", data=form).status_code, 400)
 
+    def test_orton_half_cones_stay_distinct_and_sort_in_cone_order(self):
+        kiln = self.add_choice(self.client, "kiln", "Studio kiln")
+        form = {"csrf": self.csrf(self.client), "kiln_id": kiln, "fired_on": "2026-12-09"}
+        cones = ("06", "05½", "05", "2", "5½", "10")
+        for cone in reversed(cones):
+            self.assertEqual(self.client.post("/firings", data={**form, "cone": cone}).status_code, 303)
+        html = self.client.get("/").get_data(as_text=True)
+        options = [html.index(f'<option value="{cone}"') for cone in cones]
+        self.assertEqual(options, sorted(options))
+        low = self.client.get("/", query_string={"cone": "05½"}).get_data(as_text=True)
+        high = self.client.get("/", query_string={"cone": "5½"}).get_data(as_text=True)
+        self.assertIn(">Cone 05½<", low)
+        self.assertNotIn(">Cone 5½<", low)
+        self.assertIn(">Cone 5½<", high)
+        self.assertNotIn(">Cone 05½<", high)
+
     def test_ingress_prefix_and_peer(self):
         c = create_app(self.data.name, ingress_only=True).test_client()
         prefix = "/api/hassio_ingress/demo_ab-123"
