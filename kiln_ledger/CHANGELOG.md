@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Use browser light and dark mode without reading Home Assistant’s parent page, to isolate an iPhone blank-panel issue.
+
 ## 0.5.0
 
 - Edit past firings from any history view.

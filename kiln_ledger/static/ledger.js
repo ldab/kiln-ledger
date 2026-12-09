@@ -1,26 +1,3 @@
-function syncTheme() {
-  try {
-    const frame = window.frameElement;
-    if (!frame) return;
-    const style = window.parent.getComputedStyle(frame);
-    const root = document.documentElement.style;
-    for (const token of ["primary-background-color", "card-background-color", "primary-text-color",
-                         "secondary-text-color", "divider-color", "primary-color", "error-color"]) {
-      const key = "--" + token;
-      const value = style.getPropertyValue(key).trim();
-      if (value && CSS.supports("color", value)) root.setProperty(key, value);
-      else root.removeProperty(key);
-    }
-    const dark = window.parent.document.querySelector("home-assistant")?.hass?.themes?.darkMode;
-    if (typeof dark === "boolean") root.colorScheme = dark ? "dark" : "light";
-  } catch {
-    // When the parent is inaccessible, the CSS follows the device theme.
-  }
-}
-syncTheme();
-window.addEventListener("focus", syncTheme);
-window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", syncTheme);
-
 async function smallerPhoto(file) {
   const url = URL.createObjectURL(file);
   try {
