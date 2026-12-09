@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kiln Ledger</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='ledger.css') }}">
+</head>
+<body>
+<main>
+  <header><span class="eyebrow">STUDIO FIRING LOG</span><h1>Kiln Ledger</h1>
+    <p>Keep the cone and the schedule together.</p></header>
+  <section class="panel" aria-labelledby="new">
+    <h2 id="new">Log a firing</h2>
+    {% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
+    <form method="post" enctype="multipart/form-data" action="{{ url_for('add_firing') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Cone photo <input type="file" name="photo" accept="image/*,.heic,.heif" required></label>
+      <div class="fields">
+        <label>Firing date <input type="date" name="fired_on" value="{{ form.get('fired_on', '') }}" required></label>
+        <label>Kiln <input name="kiln" list="kiln-names" value="{{ form.get('kiln', '') }}" placeholder="e.g. Small kiln" maxlength="80" required></label>
+        <datalist id="kiln-names">{% for k in kilns %}<option value="{{ k.name }}">{% endfor %}</datalist>
+      </div>
+      <label>Schedule <textarea name="schedule" rows="3" maxlength="4000" required placeholder="Program name, or the ramps, holds and cooling steps you used">{{ form.get('schedule', '') }}</textarea></label>
+      <label>Notes <span class="optional">(optional)</span><textarea name="notes" rows="2" maxlength="4000" placeholder="Cone number, shelf position or anything worth remembering">{{ form.get('notes', '') }}</textarea></label>
+      <button>Save firing</button>
+    </form>
+  </section>
+  <section aria-labelledby="history">
+    <div class="history">
+      <h2 id="history">Firing history</h2>
+      {% if kilns %}
+      <form class="filter" method="get" action="{{ url_for('index') }}#history">
+        <label for="filter">Kiln</label>
+        <select id="filter" name="kiln">
+          <option value="">All kilns</option>
+          {% for k in kilns %}<option value="{{ k.name }}"{% if kiln|lower == k.name|lower %} selected{% endif %}>{{ k.name }}</option>{% endfor %}
+        </select>
+        <button>Filter</button>
+      </form>
+      {% endif %}
+    </div>
+    {% if not rows %}<p class="empty">{{ 'No firings on this page.' if page > 1 else 'No firings logged for this kiln yet.' if kiln else 'Your first firing will appear here.' }}</p>{% endif %}
+    <div class="records">
+    {% for row in rows %}
+      <article>
+        <a class="photo" href="{{ url_for('image', entry_id=row.id) }}"><img alt="Witness cone photo for {{ row.kiln }}, {{ row.fired_on }}" src="{{ url_for('image', entry_id=row.id) }}" loading="lazy"></a>
+        <div class="details">
+          <time datetime="{{ row.fired_on }}">{{ row.fired_on }}</time>
+          <h3>{{ row.kiln }}</h3>
+          <h4>Schedule</h4><p>{{ row.schedule }}</p>
+          {% if row.notes %}<h4>Notes</h4><p>{{ row.notes }}</p>{% endif %}
+        </div>
+      </article>
+    {% endfor %}
+    </div>
+    {% if page > 1 or has_next %}<nav aria-label="Firing history pages">
+      {% if page > 1 %}<a href="{{ url_for('index', kiln=kiln, page=page-1) }}#history">Newer firings</a>{% endif %}
+      {% if has_next %}<a href="{{ url_for('index', kiln=kiln, page=page+1) }}#history">Older firings</a>{% endif %}
+    </nav>{% endif %}
+  </section>
+</main>
+</body>
+</html>

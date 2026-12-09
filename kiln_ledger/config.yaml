@@ -1,0 +1,14 @@
+name: Kiln Ledger
+version: "0.1.0"
+slug: kiln_ledger
+description: A local firing log for witness cone photos, kilns, and schedules.
+url: https://github.com/ldab/kiln-ledger
+arch:
+  - aarch64
+  - amd64
+ingress: true
+ingress_port: 8099
+ingress_stream: true
+panel_icon: mdi:fire
+panel_title: Kiln Ledger
+homeassistant_api: false
