@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- Edit past firings from any history view.
+- Save a firing without a cone photo and add it later. Editing other fields keeps the existing photo.
+
 ## 0.4.0
 
 - Add List, Cards, and Grid history views.

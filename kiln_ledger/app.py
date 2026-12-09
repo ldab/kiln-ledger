@@ -102,19 +102,38 @@ def create_app(data_dir=None, ingress_only=True):
         except (ValueError, TypeError):
             return None
 
-    def render_log(form=None, error=None, status=200):
+    def get_firing(entry_id):
+        if not 0 < entry_id <= 2**63 - 1:
+            abort(404)
+        with closing(db()) as conn:
+            row = conn.execute("""
+                SELECT f.id, f.fired_on, f.notes, f.energy_wh, length(f.photo) > 0 AS has_photo,
+                       k.id AS kiln_id, s.id AS schedule_id
+                FROM firings f
+                LEFT JOIN choices k ON k.kind = 'kiln' AND k.value = f.kiln
+                LEFT JOIN choices s ON s.kind = 'schedule' AND s.value = f.schedule
+                WHERE f.id = ?
+            """, (entry_id,)).fetchone()
+        if row is None:
+            abort(404)
+        return row
+
+    def render_log(form=None, error=None, status=200, entry=None):
         with closing(db()) as conn:
             choices = {
                 kind: conn.execute("SELECT id, value FROM choices WHERE kind = ? ORDER BY value", (kind,)).fetchall()
                 for kind in ("kiln", "schedule")
             }
+        if form is None and entry is not None:
+            form = dict(entry)
+            form["energy_kwh"] = "" if entry["energy_wh"] is None else format_kwh(entry["energy_wh"])
         if form is None:
             form = {
                 "kiln_id": choice_id(request.args.get("kiln_id")),
                 "schedule_id": choice_id(request.args.get("schedule_id")),
             }
         return render_template("log.html", kilns=choices["kiln"], schedules=choices["schedule"],
-                               csrf=token(), error=error, form=form), status
+                               csrf=token(), error=error, form=form, entry=entry), status
 
     @app.template_filter("kwh")
     def format_kwh(wh):
@@ -147,7 +166,7 @@ def create_app(data_dir=None, ingress_only=True):
             page = min(100000, max(1, int(request.args.get("page", "1"))))
         except ValueError:
             page = 1
-        query = "SELECT id, fired_on, kiln, schedule, notes, energy_wh FROM firings"
+        query = "SELECT id, fired_on, kiln, schedule, notes, energy_wh, length(photo) > 0 AS has_photo FROM firings"
         args = ()
         if kiln:
             query += " WHERE kiln = ? COLLATE NOCASE"
@@ -163,6 +182,10 @@ def create_app(data_dir=None, ingress_only=True):
     @app.get("/log")
     def log():
         return render_log()
+
+    @app.get("/firings/<int:entry_id>/edit")
+    def edit_firing(entry_id):
+        return render_log(entry=get_firing(entry_id))
 
     @app.post("/choices/<kind>")
     def add_choice(kind):
@@ -187,10 +210,16 @@ def create_app(data_dir=None, ingress_only=True):
         return redirect(url_for("log", **{f"{kind}_id": saved["id"]}), code=303)
 
     @app.post("/firings")
-    def add_firing():
+    @app.post("/firings/<int:entry_id>/edit")
+    def save_firing(entry_id=None):
+        entry = get_firing(entry_id) if entry_id is not None else None
         if not valid_token():
-            return render_log(error="This form expired. Reload the page and try again.", status=403)
+            return render_log(error="This form expired. Reload the page and try again.", status=403, entry=entry)
         values = {k: request.form.get(k, "").strip() for k in ("fired_on", "notes", "energy_kwh")}
+
+        def invalid(message, status=400):
+            return render_log(values, message, status, entry)
+
         values["kiln_id"] = choice_id(request.form.get("kiln_id"))
         schedule_field = request.form.get("schedule_id", "")
         values["schedule_id"] = choice_id(schedule_field)
@@ -199,56 +228,70 @@ def create_app(data_dir=None, ingress_only=True):
             if actual.isoformat() != values["fired_on"]:
                 raise ValueError
         except ValueError:
-            return render_log(values, "Enter a valid firing date.", 400)
+            return invalid("Enter a valid firing date.")
         with closing(db()) as conn:
             kiln = conn.execute("SELECT value FROM choices WHERE kind = 'kiln' AND id = ?", (values["kiln_id"],)).fetchone()
             schedule = conn.execute("SELECT value FROM choices WHERE kind = 'schedule' AND id = ?", (values["schedule_id"],)).fetchone()
         if kiln is None:
-            return render_log(values, "Choose a saved kiln or add one first.", 400)
+            return invalid("Choose a saved kiln or add one first.")
         if schedule_field and schedule is None:
-            return render_log(values, "Choose a saved schedule or leave it blank.", 400)
+            return invalid("Choose a saved schedule or leave it blank.")
         if len(values["notes"]) > 4000:
-            return render_log(values, "Notes can be up to 4,000 characters.", 400)
+            return invalid("Notes can be up to 4,000 characters.")
         energy_wh = None
         if energy := values["energy_kwh"]:
             if not ENERGY.fullmatch(energy):
-                return render_log(values, "Enter energy in kWh using up to three decimal places, or leave it blank.", 400)
+                return invalid("Enter energy in kWh using up to three decimal places, or leave it blank.")
             whole, _, fraction = energy.replace(",", ".").partition(".")
             energy_wh = int(whole) * 1000 + int(fraction.ljust(3, "0"))
         photo = request.files.get("photo")
-        if not photo or not photo.filename:
-            return render_log(values, "Choose a cone photo.", 400)
-        photo.stream.seek(0, os.SEEK_END)
-        size = photo.stream.tell()
-        photo.stream.seek(0)
-        if size > LIMIT:
-            return render_log(values, "Choose an image under 48 MB.", 413)
-        try:
-            with Image.open(photo.stream, formats=("JPEG", "PNG", "WEBP", "HEIF")) as original:
-                if original.width * original.height > MAX_PIXELS:
-                    return render_log(values, "This photo has too many pixels. Try a smaller copy.", 400)
-                picture = ImageOps.exif_transpose(original)
-                picture.thumbnail((PHOTO_EDGE, PHOTO_EDGE), Image.Resampling.LANCZOS)
-                rgb = picture.convert("RGB")
-                rgb.info.clear()
-                encoded = BytesIO()
-                rgb.save(encoded, "JPEG", quality=84, optimize=True)
-        except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
-            return render_log(values, "That photo couldn’t be read. Try a JPEG, PNG, WebP or HEIC.", 400)
+        photo_bytes = None
+        if photo and photo.filename:
+            photo.stream.seek(0, os.SEEK_END)
+            size = photo.stream.tell()
+            photo.stream.seek(0)
+            if size > LIMIT:
+                return invalid("Choose an image under 48 MB.", 413)
+            try:
+                with Image.open(photo.stream, formats=("JPEG", "PNG", "WEBP", "HEIF")) as original:
+                    if original.width * original.height > MAX_PIXELS:
+                        return invalid("This photo has too many pixels. Try a smaller copy.")
+                    picture = ImageOps.exif_transpose(original)
+                    picture.thumbnail((PHOTO_EDGE, PHOTO_EDGE), Image.Resampling.LANCZOS)
+                    rgb = picture.convert("RGB")
+                    rgb.info.clear()
+                    encoded = BytesIO()
+                    rgb.save(encoded, "JPEG", quality=84, optimize=True)
+            except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+                return invalid("That photo couldn’t be read. Try a JPEG, PNG, WebP or HEIC.")
+            photo_bytes = encoded.getvalue()
+        fields = (values["fired_on"], kiln["value"], schedule["value"] if schedule else "", values["notes"], energy_wh)
         with closing(db()) as conn, conn:
-            conn.execute("INSERT INTO firings (fired_on, kiln, schedule, notes, photo, energy_wh) VALUES (?,?,?,?,?,?)",
-                         (values["fired_on"], kiln["value"], schedule["value"] if schedule else "", values["notes"], encoded.getvalue(), energy_wh))
+            if entry is None:
+                # An empty blob represents no photo, including on existing NOT NULL databases.
+                conn.execute("INSERT INTO firings (fired_on, kiln, schedule, notes, energy_wh, photo) VALUES (?,?,?,?,?,?)",
+                             (*fields, photo_bytes or b""))
+            else:
+                conn.execute("""
+                    UPDATE firings SET fired_on = ?, kiln = ?, schedule = ?, notes = ?,
+                                       energy_wh = ?, photo = COALESCE(?, photo)
+                    WHERE id = ?
+                """, (*fields, photo_bytes, entry_id))
         return redirect(url_for("index"), code=303)
 
     @app.errorhandler(413)
     def too_large(_):
-        return render_log(error="The upload is too large. Choose a photo under 48 MB.", status=413)
+        entry_id = (request.view_args or {}).get("entry_id")
+        entry = get_firing(entry_id) if entry_id is not None else None
+        return render_log(error="The upload is too large. Choose a photo under 48 MB.", status=413, entry=entry)
 
     @app.get("/photos/<int:entry_id>")
     def image(entry_id):
+        if not 0 < entry_id <= 2**63 - 1:
+            abort(404)
         with closing(db()) as conn:
             row = conn.execute("SELECT photo FROM firings WHERE id = ?", (entry_id,)).fetchone()
-        if row is None:
+        if row is None or not row["photo"]:
             abort(404)
         return send_file(BytesIO(row["photo"]), mimetype="image/jpeg", conditional=False)
 

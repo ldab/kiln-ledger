@@ -107,6 +107,49 @@ class LedgerTest(unittest.TestCase):
             self.assertEqual(db.execute("SELECT energy_wh FROM firings ORDER BY id").fetchall(),
                              [(12345,), (0,), (None,)])
 
+    def test_save_without_photo_and_edit_same_firing(self):
+        kiln = self.add_choice(self.client, "kiln", "First kiln")
+        other = self.add_choice(self.client, "kiln", "Second kiln")
+        schedule = self.add_choice(self.client, "schedule", "Cone 6")
+        form = {
+            "csrf": self.csrf(self.client), "kiln_id": kiln, "schedule_id": schedule,
+            "fired_on": "2026-12-09", "notes": "Firing now", "energy_kwh": "0",
+        }
+        self.assertEqual(self.client.post("/firings", data=form).status_code, 303)
+        for view in ("list", "cards", "grid"):
+            history = self.client.get("/?view=" + view).data
+            self.assertIn(b"No photo", history)
+            self.assertNotIn(b"/photos/1", history)
+            self.assertIn(b'/firings/1/edit', history)
+        self.assertEqual(self.client.get("/photos/1").status_code, 404)
+        edit = self.client.get("/firings/1/edit").data
+        self.assertIn(b"Edit firing", edit)
+        self.assertIn(b"Firing now", edit)
+        self.assertIn(b'value="2026-12-09"', edit)
+        self.assertIn(b'value="0"', edit)
+        self.assertIn(f'value="{schedule}" selected'.encode(), edit)
+
+        form.update(kiln_id=other, schedule_id="", fired_on="2026-12-10", notes="Done", energy_kwh="12.5")
+        edit_url = "/firings/1/edit"
+        bad_photo = self.client.post(edit_url, data={**form, "photo": (BytesIO(b"bad"), "cone.jpg")})
+        self.assertEqual(bad_photo.status_code, 400)
+        self.assertIn(b"Edit firing", bad_photo.data)
+        self.assertIn(b"Firing now", self.client.get(edit_url).data)
+        self.assertEqual(self.client.post(edit_url, data={**form, "csrf": "bad"}).status_code, 403)
+        self.assertEqual(self.client.post(edit_url, data={**form, "photo": (self.photo(), "cone.jpg")}).status_code, 303)
+        original = self.client.get("/photos/1").data
+        self.assertTrue(original.startswith(b"\xff\xd8"))
+        self.assertIn(b"Replace cone photo", self.client.get(edit_url).data)
+
+        form.update(notes="Middle shelf")
+        self.assertEqual(self.client.post(edit_url, data=form).status_code, 303)
+        self.assertEqual(self.client.get("/photos/1").data, original)
+        with sqlite3.connect(Path(self.data.name) / "kiln-ledger.sqlite3") as db:
+            self.assertEqual(db.execute("SELECT id, fired_on, kiln, schedule, notes, energy_wh FROM firings").fetchall(),
+                             [(1, "2026-12-10", "Second kiln", "", "Middle shelf", 12500)])
+        self.assertEqual(self.client.get("/firings/999/edit").status_code, 404)
+        self.assertEqual(self.client.post("/firings/999/edit", data=form).status_code, 404)
+
     def test_choice_validation(self):
         kiln = self.add_choice(self.client, "kiln", "Big kiln")
         self.assertEqual(kiln, self.add_choice(self.client, "kiln", "big kiln"))
@@ -163,7 +206,11 @@ class LedgerTest(unittest.TestCase):
         response = self.submit(c, kiln, **ingress)
         self.assertEqual(response.status_code, 303)
         self.assertEqual(response.headers["Location"], prefix+"/")
-        self.assertIn((prefix+"/photos/1").encode(), c.get("/", **ingress).data)
+        html = c.get("/", **ingress).data
+        self.assertIn((prefix+"/photos/1").encode(), html)
+        self.assertIn((prefix+"/firings/1/edit").encode(), html)
+        edit = c.get("/firings/1/edit", **ingress)
+        self.assertIn(f'action="{prefix}/firings/1/edit"'.encode(), edit.data)
 
 
 if __name__ == "__main__":

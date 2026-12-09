@@ -64,3 +64,8 @@ nav.pages { display: flex; gap: 12px; margin-top: 12px; }
 .cards .photo img { height: 82px; }
 .cards .details { padding-top: 4px; }
 .energy { color: var(--secondary-text-color); font-size: 14px; white-space: nowrap; }
+
+.photo-missing { display: grid; min-height: 54px; place-items: center; padding: 4px; background: var(--primary-background-color); color: var(--secondary-text-color); font-size: 13px; text-align: center; }
+.cards .photo-missing { min-height: 82px; }
+.grid .photo-missing { min-height: 96px; }
+.edit-firing { display: inline-flex; min-height: 36px; align-items: center; font-size: 14px; }

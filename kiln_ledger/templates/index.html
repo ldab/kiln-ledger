@@ -30,7 +30,11 @@
   <div class="records {{ view }}">
     {% for row in rows %}
     <article class="panel">
+      {% if row.has_photo %}
       <a class="photo" href="{{ url_for('image', entry_id=row.id) }}"><img alt="Witness cone photo for {{ row.kiln }}, {{ row.fired_on }}" src="{{ url_for('image', entry_id=row.id) }}" loading="lazy"></a>
+      {% else %}
+      <span class="photo-missing">No photo</span>
+      {% endif %}
       <div class="details">
         {% if view != 'grid' %}
           <div class="record-heading">
@@ -50,6 +54,7 @@
           {% if row.energy_wh is not none %}<p class="energy">{{ row.energy_wh|kwh }} kWh</p>{% endif %}
           {{ details(row) }}
         {% endif %}
+        <a class="edit-firing" href="{{ url_for('edit_firing', entry_id=row.id) }}" aria-label="Edit firing for {{ row.kiln }}, {{ row.fired_on }}">Edit</a>
       </div>
     </article>
     {% endfor %}

@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block content %}
   <section class="panel" aria-labelledby="new">
-    <div class="history-heading"><h1 id="new">Log firing</h1>
+    <div class="history-heading"><h1 id="new">{{ 'Edit firing' if entry else 'Log firing' }}</h1>
       <a class="button" href="{{ url_for('index') }}">Cancel</a></div>
     {% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
-    <form method="post" enctype="multipart/form-data" action="{{ url_for('add_firing') }}" id="firing">
+    <form method="post" enctype="multipart/form-data" action="{{ url_for('save_firing', entry_id=entry.id) if entry else url_for('save_firing') }}" id="firing">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="fields">
         <label>Firing date <input type="date" name="fired_on" value="{{ form.get('fired_on', '') }}" required></label>
@@ -26,9 +26,11 @@
       <label>Energy used (kWh) <span class="optional">(optional)</span>
         <input type="text" name="energy_kwh" inputmode="decimal" pattern="[0-9]{1,6}([.,][0-9]{1,3})?" maxlength="10" value="{{ form.get('energy_kwh', '') }}" placeholder="e.g. 12.5">
       </label>
-      <label>Cone photo <input type="file" name="photo" accept="image/*,.heic,.heif" required></label>
+      <label>{{ 'Replace cone photo' if entry and entry.has_photo else 'Cone photo' }} <span class="optional">(optional)</span>
+        <input type="file" name="photo" accept="image/*,.heic,.heif">
+      </label>
       <label>Notes <span class="optional">(optional)</span><textarea name="notes" rows="2" maxlength="4000">{{ form.get('notes', '') }}</textarea></label>
-      <button type="submit" id="save-firing"{% if not kilns %} disabled{% endif %}>Save firing</button>
+      <button type="submit" id="save-firing"{% if not kilns %} disabled{% endif %}>{{ 'Save changes' if entry else 'Save firing' }}</button>
     </form>
   </section>
   {% for kind in ('kiln', 'schedule') %}

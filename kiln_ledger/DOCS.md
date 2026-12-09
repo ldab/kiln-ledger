@@ -2,7 +2,7 @@
 
 1. On the app’s **Info** tab, select **Start** if it isn’t running, then **Open Web UI**. No configuration is needed.
 2. Select **Log firing**. If your kiln isn’t listed, choose **Add kiln…** at the bottom of the **Kiln** dropdown and give it a name, such as **Studio kiln**.
-3. Enter the **firing date**, choose the **kiln**, and upload a photo of the witness cone. Enter **Energy used (kWh)** or notes if useful, then select **Save firing**.
+3. Enter the **firing date**, choose the **kiln**, and optionally upload a photo of the witness cone. Enter **Energy used (kWh)** or notes if useful, then select **Save firing**.
 
 **Schedule is optional.** Leave it on **No schedule**, or choose **Add schedule…** at the bottom of the **Schedule** dropdown to save a program for future firings. Put its name on the first line and the ramp, hold, and cooling details below it.
 
@@ -11,6 +11,7 @@
 - **List** shows compact entries. Expand the text under an entry to read its schedule or notes.
 - **Cards** shows a slightly larger thumbnail beside each entry.
 - **Grid** shows the largest images. In any view, select a photo for a closer look, then **Close** to return to your place.
+- Select **Edit** on a firing to change its details or attach its cone photo later. Leaving the photo field empty keeps the current photo.
 - To see firings from one kiln, choose it under **Kiln** and select **Filter**.
 
 **Tip:** Add the cone number and shelf position to your notes, for example: “Cone 6, middle shelf, tip just above the base.”
