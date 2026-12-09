@@ -1,6 +1,6 @@
 # Kiln Ledger: Kiln Firing Log for Home Assistant
 
-Log pottery kiln firings with a witness cone photo, date, and kiln. Add a reusable firing schedule, energy usage in kWh, or notes when you need them. Data stays on your Home Assistant instance.
+Log pottery kiln firings with a witness cone photo, date, and kiln. Add a cone, reusable firing schedule, energy usage in kWh, or notes when you need them. Data stays on your Home Assistant instance.
 
 ## Install on Home Assistant OS
 
@@ -16,7 +16,7 @@ Select **Log firing**, choose a kiln and firing date, then select **Save firing*
 
 You can attach an Orton witness cone photo when you log the firing or choose **Edit** in history to add it later.
 
-Choose **List** for the most compact history, **Cards** for slightly larger thumbnails, or **Grid** for the largest pictures. Choose a kiln and select **Filter** to see only its firings.
+Choose **List** for the most compact history, **Cards** for slightly larger thumbnails, or **Grid** for the largest pictures. Choose a kiln, a cone, or both and select **Filter** to compare matching firings over time.
 
 <img src="docs/assets/firing-history.png" width="640" alt="Example Kiln Ledger history showing witness cone photos for two kilns">
 

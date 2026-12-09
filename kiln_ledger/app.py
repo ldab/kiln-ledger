@@ -44,7 +44,8 @@ def create_app(data_dir=None, ingress_only=True):
               schedule TEXT NOT NULL,
               notes TEXT NOT NULL,
               photo BLOB NOT NULL,
-              energy_wh INTEGER
+              energy_wh INTEGER,
+              cone TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS choices (
               id INTEGER PRIMARY KEY,
@@ -58,8 +59,11 @@ def create_app(data_dir=None, ingress_only=True):
               SELECT 'schedule', schedule FROM firings WHERE schedule <> '';
             CREATE INDEX IF NOT EXISTS firings_date ON firings (fired_on DESC, id DESC);
         """)
-        if "energy_wh" not in {column["name"] for column in conn.execute("PRAGMA table_info(firings)")}:
+        columns = {column["name"] for column in conn.execute("PRAGMA table_info(firings)")}
+        if "energy_wh" not in columns:
             conn.execute("ALTER TABLE firings ADD COLUMN energy_wh INTEGER")
+        if "cone" not in columns:
+            conn.execute("ALTER TABLE firings ADD COLUMN cone TEXT NOT NULL DEFAULT ''")
         conn.execute("INSERT OR IGNORE INTO metadata VALUES ('secret', ?)", (secrets.token_hex(32),))
         app.secret_key = conn.execute("SELECT value FROM metadata WHERE key='secret'").fetchone()[0]
 
@@ -107,7 +111,7 @@ def create_app(data_dir=None, ingress_only=True):
             abort(404)
         with closing(db()) as conn:
             row = conn.execute("""
-                SELECT f.id, f.fired_on, f.notes, f.energy_wh, length(f.photo) > 0 AS has_photo,
+                SELECT f.id, f.fired_on, f.notes, f.energy_wh, f.cone, length(f.photo) > 0 AS has_photo,
                        k.id AS kiln_id, s.id AS schedule_id
                 FROM firings f
                 LEFT JOIN choices k ON k.kind = 'kiln' AND k.value = f.kiln
@@ -152,18 +156,6 @@ def create_app(data_dir=None, ingress_only=True):
 
     @app.get("/")
     def index():
-        if (plain := request.args.get("plain_history")) in ("0", "1"):
-            if plain == "1":
-                session["plain_history"] = True
-            else:
-                session.pop("plain_history", None)
-            return redirect(url_for("index"), code=303)
-        if session.get("plain_history"):
-            with closing(db()) as conn:
-                rows = conn.execute(
-                    "SELECT fired_on, kiln FROM firings ORDER BY fired_on DESC, id DESC LIMIT 24"
-                ).fetchall()
-            return render_template("plain.html", rows=rows)
         requested_view = request.args.get("view")
         if requested_view == "photos":
             requested_view = "grid"
@@ -174,22 +166,35 @@ def create_app(data_dir=None, ingress_only=True):
             view = "grid"
             session["history_view"] = view
         kiln = request.args.get("kiln", "").strip()[:80]
+        cone = request.args.get("cone", "").strip()[:24]
         try:
             page = min(100000, max(1, int(request.args.get("page", "1"))))
         except ValueError:
             page = 1
-        query = "SELECT id, fired_on, kiln, schedule, notes, energy_wh, length(photo) > 0 AS has_photo FROM firings"
-        args = ()
+        query = "SELECT id, fired_on, kiln, cone, schedule, notes, energy_wh, length(photo) > 0 AS has_photo FROM firings"
+        filters, args = [], []
         if kiln:
-            query += " WHERE kiln = ? COLLATE NOCASE"
-            args = (kiln,)
+            filters.append("kiln = ? COLLATE NOCASE")
+            args.append(kiln)
+        if cone:
+            filters.append("cone = ? COLLATE NOCASE")
+            args.append(cone)
+        if filters:
+            query += " WHERE " + " AND ".join(filters)
         with closing(db()) as conn:
             rows = conn.execute(query + " ORDER BY fired_on DESC, id DESC LIMIT 25 OFFSET ?",
                                 (*args, (page - 1) * 24)).fetchall()
             kilns = conn.execute("SELECT id, value FROM choices WHERE kind = 'kiln' ORDER BY value").fetchall()
+            cones = [row[0] for row in conn.execute("""
+                SELECT min(cone) FROM firings WHERE cone <> ''
+                GROUP BY cone COLLATE NOCASE ORDER BY min(cone) COLLATE NOCASE
+            """)]
+        if cone and not any(value.casefold() == cone.casefold() for value in cones):
+            cones.append(cone)
         selected = next((item["id"] for item in kilns if item["value"].casefold() == kiln.casefold()), None)
-        return render_template("index.html", rows=rows[:24], kilns=kilns, kiln=kiln, page=page,
-                               view=view, views=HISTORY_VIEWS, has_next=len(rows) > 24, selected_kiln=selected)
+        return render_template("index.html", rows=rows[:24], kilns=kilns, kiln=kiln, cones=cones, cone=cone,
+                               page=page, view=view, views=HISTORY_VIEWS, has_next=len(rows) > 24,
+                               selected_kiln=selected)
 
     @app.get("/log")
     def log():
@@ -227,7 +232,7 @@ def create_app(data_dir=None, ingress_only=True):
         entry = get_firing(entry_id) if entry_id is not None else None
         if not valid_token():
             return render_log(error="This form expired. Reload the page and try again.", status=403, entry=entry)
-        values = {k: request.form.get(k, "").strip() for k in ("fired_on", "notes", "energy_kwh")}
+        values = {k: request.form.get(k, "").strip() for k in ("fired_on", "notes", "energy_kwh", "cone")}
 
         def invalid(message, status=400):
             return render_log(values, message, status, entry)
@@ -248,6 +253,8 @@ def create_app(data_dir=None, ingress_only=True):
             return invalid("Choose a saved kiln or add one first.")
         if schedule_field and schedule is None:
             return invalid("Choose a saved schedule or leave it blank.")
+        if len(values["cone"]) > 24:
+            return invalid("Enter a cone of up to 24 characters.")
         if len(values["notes"]) > 4000:
             return invalid("Notes can be up to 4,000 characters.")
         energy_wh = None
@@ -277,16 +284,16 @@ def create_app(data_dir=None, ingress_only=True):
             except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
                 return invalid("That photo couldn’t be read. Try a JPEG, PNG, WebP or HEIC.")
             photo_bytes = encoded.getvalue()
-        fields = (values["fired_on"], kiln["value"], schedule["value"] if schedule else "", values["notes"], energy_wh)
+        fields = (values["fired_on"], kiln["value"], schedule["value"] if schedule else "", values["notes"], energy_wh, values["cone"])
         with closing(db()) as conn, conn:
             if entry is None:
                 # An empty blob represents no photo, including on existing NOT NULL databases.
-                conn.execute("INSERT INTO firings (fired_on, kiln, schedule, notes, energy_wh, photo) VALUES (?,?,?,?,?,?)",
+                conn.execute("INSERT INTO firings (fired_on, kiln, schedule, notes, energy_wh, cone, photo) VALUES (?,?,?,?,?,?,?)",
                              (*fields, photo_bytes or b""))
             else:
                 conn.execute("""
                     UPDATE firings SET fired_on = ?, kiln = ?, schedule = ?, notes = ?,
-                                       energy_wh = ?, photo = COALESCE(?, photo)
+                                       energy_wh = ?, cone = ?, photo = COALESCE(?, photo)
                     WHERE id = ?
                 """, (*fields, photo_bytes, entry_id))
         return redirect(url_for("index"), code=303)

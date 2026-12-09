@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Record an optional cone on new or existing firings, and combine the kiln and cone filters in history.
+- Skip Home Assistant’s panel fade on iOS to work around blank panels on load.
+- Remove the temporary plain-history test.
+
 ## 0.5.2
 
 - Add a temporary, optional plain history test to isolate the iPhone blank screen. The normal history stays unchanged.

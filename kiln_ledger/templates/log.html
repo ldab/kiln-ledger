@@ -16,6 +16,9 @@
           </select>
         </label>
       </div>
+      <label>Cone <span class="optional">(optional)</span>
+        <input type="text" name="cone" maxlength="24" placeholder="e.g. 06 or 6" value="{{ form.get('cone', '') }}">
+      </label>
       <label>Schedule <span class="optional">(optional)</span>
         <select name="schedule_id" data-choice="schedule">
           <option value="">No schedule</option>

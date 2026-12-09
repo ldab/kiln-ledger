@@ -11,7 +11,7 @@
   <div class="history">
     <nav class="view-switch" aria-label="History view">
       {% for mode in views %}
-        <a class="button" href="{{ url_for('index', view=mode, kiln=kiln, page=page) }}"{% if view == mode %} aria-current="true"{% endif %}>{{ mode|capitalize }}</a>
+        <a class="button" href="{{ url_for('index', view=mode, kiln=kiln, cone=cone, page=page) }}"{% if view == mode %} aria-current="true"{% endif %}>{{ mode|capitalize }}</a>
       {% endfor %}
     </nav>
     {% if kilns %}
@@ -22,11 +22,16 @@
         <option value="">All kilns</option>
         {% for k in kilns %}<option value="{{ k.value }}"{% if selected_kiln == k.id %} selected{% endif %}>{{ k.value }}</option>{% endfor %}
       </select>
+      <label for="cone-filter">Cone</label>
+      <select id="cone-filter" name="cone">
+        <option value="">All cones</option>
+        {% for value in cones %}<option value="{{ value }}"{% if value|lower == cone|lower %} selected{% endif %}>{{ value }}</option>{% endfor %}
+      </select>
       <button type="submit">Filter</button>
     </form>
     {% endif %}
   </div>
-  {% if not rows %}<p class="empty">{{ 'No more firings.' if page > 1 else 'No firings for this kiln.' if kiln else 'No firings yet.' }}</p>{% endif %}
+  {% if not rows %}<p class="empty">{{ 'No more firings.' if page > 1 else 'No firings match these filters.' if kiln or cone else 'No firings yet.' }}</p>{% endif %}
   <div class="records {{ view }}">
     {% for row in rows %}
     <article class="panel">
@@ -40,6 +45,7 @@
           <div class="record-heading">
             <h3>{{ row.kiln }}</h3>
             <time datetime="{{ row.fired_on }}">{{ row.fired_on }}</time>
+            {% if row.cone %}<span class="energy">Cone {{ row.cone }}</span>{% endif %}
             {% if row.energy_wh is not none %}<span class="energy">{{ row.energy_wh|kwh }} kWh</span>{% endif %}
           </div>
           {% if row.schedule or row.notes %}
@@ -51,6 +57,7 @@
         {% else %}
           <time datetime="{{ row.fired_on }}">{{ row.fired_on }}</time>
           <h3>{{ row.kiln }}</h3>
+          {% if row.cone %}<p class="energy">Cone {{ row.cone }}</p>{% endif %}
           {% if row.energy_wh is not none %}<p class="energy">{{ row.energy_wh|kwh }} kWh</p>{% endif %}
           {{ details(row) }}
         {% endif %}
@@ -60,10 +67,9 @@
     {% endfor %}
   </div>
   {% if page > 1 or has_next %}<nav class="pages" aria-label="Firing history pages">
-    {% if page > 1 %}<a href="{{ url_for('index', kiln=kiln, page=page-1, view=view) }}">Newer firings</a>{% endif %}
-    {% if has_next %}<a href="{{ url_for('index', kiln=kiln, page=page+1, view=view) }}">Older firings</a>{% endif %}
+    {% if page > 1 %}<a href="{{ url_for('index', kiln=kiln, cone=cone, page=page-1, view=view) }}">Newer firings</a>{% endif %}
+    {% if has_next %}<a href="{{ url_for('index', kiln=kiln, cone=cone, page=page+1, view=view) }}">Older firings</a>{% endif %}
   </nav>{% endif %}
-  <footer class="pages"><a class="optional" href="{{ url_for('index', plain_history=1) }}">Plain history test</a></footer>
   <dialog id="photo-viewer" aria-labelledby="photo-title">
     <div class="history-heading">
       <h2 id="photo-title">Cone photo</h2>

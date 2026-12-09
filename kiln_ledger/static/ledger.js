@@ -1,3 +1,11 @@
+// Skip only Home Assistant’s Ingress fade on iOS. Its load handler still reveals the frame.
+const appleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+if (appleTouch && location.pathname.startsWith("/api/hassio_ingress/")) {
+  const frame = window.frameElement;
+  if (frame?.tagName === "IFRAME") frame.style.setProperty("--ha-animation-duration-normal", "0ms");
+}
+
 async function smallerPhoto(file) {
   const url = URL.createObjectURL(file);
   try {

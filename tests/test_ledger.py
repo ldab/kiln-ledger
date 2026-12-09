@@ -185,6 +185,7 @@ class LedgerTest(unittest.TestCase):
         with sqlite3.connect(path) as db:
             db.execute("DROP TABLE choices")
             db.execute("ALTER TABLE firings DROP COLUMN energy_wh")
+            db.execute("ALTER TABLE firings DROP COLUMN cone")
             db.execute("INSERT INTO firings VALUES (?, ?, ?, ?, ?, ?)",
                        (1, "2026-12-08", "Old kiln", "Old program", "Old notes", self.photo().getvalue()))
         upgraded = create_app(self.data.name, ingress_only=False).test_client()
@@ -195,21 +196,27 @@ class LedgerTest(unittest.TestCase):
         self.assertNotIn(b" kWh", upgraded.get("/").data)
         self.assertEqual(upgraded.get("/photos/1").data, self.photo().getvalue())
 
-    def test_plain_history_is_opt_in_persists_on_reload_and_can_be_closed(self):
-        kiln = self.add_choice(self.client, "kiln", "<test> kiln")
-        self.assertEqual(self.submit(self.client, kiln).status_code, 303)
-        self.assertIn(b"Plain history test", self.client.get("/").data)
-        opened = self.client.get("/?plain_history=1", follow_redirects=True)
-        for response in (opened, self.client.get("/")):
-            self.assertIn(b"Plain firing history", response.data)
-            self.assertIn(b"&lt;test&gt; kiln", response.data)
-            for asset in (b"<script", b"stylesheet", b"<img"):
-                self.assertNotIn(asset, response.data)
-        other_client = create_app(self.data.name, ingress_only=False).test_client()
-        self.assertNotIn(b"Plain firing history", other_client.get("/").data)
-        closed = self.client.get("/?plain_history=0", follow_redirects=True)
-        self.assertIn(b'class="records list"', closed.data)
-        self.assertIn(b'<img', self.client.get("/").data)
+    def test_cone_filter_preserves_leading_zero_and_combines_with_kiln(self):
+        big = self.add_choice(self.client, "kiln", "Big kiln")
+        small = self.add_choice(self.client, "kiln", "Small kiln")
+        form = {"csrf": self.csrf(self.client), "fired_on": "2026-12-09"}
+        for kiln, cone, notes in ((big, "06", "Matched"), (big, "6", "Wrong cone"),
+                                  (small, "06", "Wrong kiln"), (big, "", "Unknown cone")):
+            response = self.client.post("/firings", data={**form, "kiln_id": kiln, "cone": cone, "notes": notes})
+            self.assertEqual(response.status_code, 303)
+        for view in ("list", "cards", "grid"):
+            html = self.client.get(f"/?kiln=Big+kiln&cone=06&view={view}").data
+            self.assertIn(b"Matched", html)
+            self.assertIn(b"Cone 06", html)
+            self.assertIn(b'cone=06', html)
+            self.assertIn(b'value="06" selected', html)
+            self.assertNotIn(b"Wrong cone", html)
+            self.assertNotIn(b"Wrong kiln", html)
+            self.assertNotIn(b"Unknown cone", html)
+        self.assertIn(b'value="06"', self.client.get("/firings/1/edit").data)
+        self.assertEqual(self.client.post("/firings/1/edit", data={**form, "kiln_id": big, "cone": "04"}).status_code, 303)
+        self.assertIn(b"No firings match these filters.", self.client.get("/?kiln=Big+kiln&cone=06").data)
+        self.assertEqual(self.client.post("/firings", data={**form, "kiln_id": big, "cone": "X" * 25}).status_code, 400)
 
     def test_ingress_prefix_and_peer(self):
         c = create_app(self.data.name, ingress_only=True).test_client()
@@ -227,9 +234,7 @@ class LedgerTest(unittest.TestCase):
         self.assertIn((prefix+"/firings/1/edit").encode(), html)
         edit = c.get("/firings/1/edit", **ingress)
         self.assertIn(f'action="{prefix}/firings/1/edit"'.encode(), edit.data)
-        self.assertIn(f'href="{prefix}/?plain_history=1"'.encode(), html)
-        self.assertEqual(c.get("/?plain_history=1", **ingress).headers["Location"], prefix + "/")
-        self.assertIn(f'href="{prefix}/?plain_history=0"'.encode(), c.get("/", **ingress).data)
+
 
 
 if __name__ == "__main__":
