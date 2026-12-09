@@ -2,7 +2,8 @@
 
 A small firing log for Home Assistant OS. Save an Orton witness cone photo with
 the firing date, kiln, schedule actually used, and optional notes. Browse firing
-history by kiln. The schedule is text stored with each firing, so it never changes
+history by kiln. Add reusable kilns and schedules from the log form.
+Choosing a schedule is optional. The schedule is text stored with each firing, so it never changes
 because a controller program was renamed or edited.
 
 Kiln Ledger uses one local SQLite file for everything, including the photos.
@@ -40,5 +41,5 @@ flask --app 'kiln_ledger.app:create_app("./local-data", False)' run
 
 Open http://127.0.0.1:5000. The installed app stores its data in
 `/data/kiln-ledger.sqlite3`. Include Kiln Ledger in Home Assistant backups;
-the database contains the photos as well as the entries. Images are saved as JPEG
-(up to 1,800 pixels on the longest side), without original camera metadata.
+the database contains the photos as well as the entries. Photos are reduced before upload when supported by the browser. The server
+stores JPEGs up to 1,600 pixels on the longest side without camera metadata.

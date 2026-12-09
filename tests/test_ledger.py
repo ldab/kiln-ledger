@@ -1,7 +1,10 @@
 from io import BytesIO
+from pathlib import Path
 import re
+import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
+from urllib.parse import parse_qs, urlparse
 
 from PIL import Image
 from kiln_ledger.app import create_app
@@ -20,20 +23,31 @@ class LedgerTest(unittest.TestCase):
         image.seek(0)
         return image
 
-    def submit(self, client, kiln="Big kiln", fired_on="2026-12-09", photo=None, csrf=None, **options):
+    @staticmethod
+    def csrf(client, **options):
+        return re.search(rb'name="csrf" value="([^"]+)', client.get("/", **options).data)[1].decode()
+
+    def add_choice(self, client, kind, value, **options):
+        response = client.post(f"/choices/{kind}", data={
+            "csrf": self.csrf(client, **options), "value": value,
+        }, **options)
+        self.assertEqual(response.status_code, 303)
+        return parse_qs(urlparse(response.headers["Location"]).query)[f"{kind}_id"][0]
+
+    def submit(self, client, kiln_id, schedule_id="", fired_on="2026-12-09", photo=None, csrf=None, **options):
         if csrf is None:
-            csrf = re.search(rb'name="csrf" value="([^"]+)', client.get("/", **options).data)[1].decode()
-        if photo is None:
-            photo = self.photo()
+            csrf = self.csrf(client, **options)
         return client.post("/firings", data={
-            "csrf": csrf, "kiln": kiln, "fired_on": fired_on,
-            "schedule": "Cone 6\n15 min hold", "notes": "<test> middle shelf",
-            "photo": (photo, "cone.JPG"),
+            "csrf": csrf, "kiln_id": kiln_id, "schedule_id": schedule_id, "fired_on": fired_on,
+            "notes": "<test> middle shelf", "photo": (photo if photo is not None else self.photo(), "cone"),
         }, **options)
 
     def test_persistence_history_and_filter(self):
-        self.assertEqual(self.submit(self.client).status_code, 303)
-        self.assertEqual(self.submit(self.client, "Small kiln", "2026-12-08").status_code, 303)
+        big = self.add_choice(self.client, "kiln", "Big kiln")
+        small = self.add_choice(self.client, "kiln", "Small kiln")
+        schedule = self.add_choice(self.client, "schedule", "Cone 6\n15 min hold")
+        self.assertEqual(self.submit(self.client, big).status_code, 303)
+        self.assertEqual(self.submit(self.client, small, schedule, "2026-12-08").status_code, 303)
         reopened = create_app(self.data.name, ingress_only=False).test_client()
         html = reopened.get("/").data
         self.assertLess(html.index(b'<h3>Big kiln'), html.index(b'<h3>Small kiln'))
@@ -41,20 +55,54 @@ class LedgerTest(unittest.TestCase):
         self.assertNotIn(b"<h3>Big kiln", filtered.data)
         self.assertIn(b"Cone 6\n15 min hold", filtered.data)
         self.assertIn(b"&lt;test&gt; middle shelf", filtered.data)
+        self.assertNotIn(b"<h4>Schedule</h4>", reopened.get("/?kiln=Big+kiln").data)
         img = reopened.get("/photos/1")
         self.assertEqual(img.content_type, "image/jpeg")
-        self.assertEqual(Image.open(BytesIO(img.data)).size, (1800, 750))
+        self.assertEqual(Image.open(BytesIO(img.data)).size, (1600, 667))
         self.assertEqual(reopened.get("/photos/999").status_code, 404)
 
+    def test_choice_validation(self):
+        kiln = self.add_choice(self.client, "kiln", "Big kiln")
+        self.assertEqual(kiln, self.add_choice(self.client, "kiln", "big kiln"))
+        schedule = self.add_choice(self.client, "schedule", "Glaze")
+        self.assertEqual(self.submit(self.client, schedule, kiln).status_code, 400)
+        self.assertEqual(self.submit(self.client, kiln, "9999").status_code, 400)
+        self.assertEqual(self.submit(self.client, "9" * 25).status_code, 400)
+        self.assertEqual(self.client.post("/choices/kiln", data={"value":"Unauthorized"}).status_code, 403)
+
     def test_rejects_bad_upload_date_and_token(self):
-        self.assertEqual(self.submit(self.client, photo=BytesIO(b"nope")).status_code, 400)
-        self.assertEqual(self.submit(self.client, fired_on="2026-02-31").status_code, 400)
-        self.assertEqual(self.submit(self.client, csrf="bad").status_code, 403)
-        self.assertIn(b"Your first firing will appear here", self.client.get("/").data)
+        kiln = self.add_choice(self.client, "kiln", "Big kiln")
+        self.assertEqual(self.submit(self.client, kiln, photo=BytesIO(b"nope")).status_code, 400)
+        self.assertEqual(self.submit(self.client, kiln, fired_on="2026-02-31").status_code, 400)
+        self.assertEqual(self.submit(self.client, kiln, csrf="bad").status_code, 403)
+        self.assertIn(b"No firings yet.", self.client.get("/").data)
 
     def test_heic_upload(self):
-        self.assertEqual(self.submit(self.client, photo=self.photo("HEIF")).status_code, 303)
+        kiln = self.add_choice(self.client, "kiln", "Big kiln")
+        self.assertEqual(self.submit(self.client, kiln, photo=self.photo("HEIF")).status_code, 303)
         self.assertEqual(self.client.get("/photos/1").content_type, "image/jpeg")
+
+    def test_large_photo_fallback(self):
+        kiln = self.add_choice(self.client, "kiln", "Big kiln")
+        image = BytesIO()
+        Image.new("RGB", (2500, 2500), "#dfcaa8").save(image, "PNG", compress_level=0)
+        self.assertGreater(image.tell(), 16 * 1024 * 1024)
+        image.seek(0)
+        self.assertEqual(self.submit(self.client, kiln, photo=image).status_code, 303)
+        self.assertLess(len(self.client.get("/photos/1").data), 150_000)
+
+    def test_migrates_choices_and_preserves_old_records(self):
+        path = Path(self.data.name) / "kiln-ledger.sqlite3"
+        with sqlite3.connect(path) as db:
+            db.execute("DROP TABLE choices")
+            db.execute("INSERT INTO firings VALUES (?, ?, ?, ?, ?, ?)",
+                       (1, "2026-12-08", "Old kiln", "Old program", "Old notes", self.photo().getvalue()))
+        upgraded = create_app(self.data.name, ingress_only=False).test_client()
+        html = upgraded.get("/").data
+        self.assertRegex(html, rb'<option value="\d+"[^>]*>Old kiln</option>')
+        self.assertRegex(html, rb'<option value="\d+"[^>]*>Old program</option>')
+        self.assertIn(b"Old notes", html)
+        self.assertEqual(upgraded.get("/photos/1").data, self.photo().getvalue())
 
     def test_ingress_prefix_and_peer(self):
         c = create_app(self.data.name, ingress_only=True).test_client()
@@ -62,8 +110,9 @@ class LedgerTest(unittest.TestCase):
         headers = {"X-Ingress-Path": prefix}
         self.assertEqual(c.get("/", headers=headers).status_code, 403)
         ingress = {"headers": headers, "environ_overrides": {"REMOTE_ADDR": "172.30.32.2"}}
-        self.assertIn((prefix+"/static/ledger.css").encode(), c.get("/", **ingress).data)
-        response = self.submit(c, **ingress)
+        self.assertIn((prefix+"/static/ledger.js").encode(), c.get("/", **ingress).data)
+        kiln = self.add_choice(c, "kiln", "Big kiln", **ingress)
+        response = self.submit(c, kiln, **ingress)
         self.assertEqual(response.status_code, 303)
         self.assertEqual(response.headers["Location"], prefix+"/")
         self.assertIn((prefix+"/photos/1").encode(), c.get("/", **ingress).data)

@@ -1,5 +1,5 @@
 name: Kiln Ledger
-version: "0.1.0"
+version: "0.2.0"
 slug: kiln_ledger
 description: A local firing log for witness cone photos, kilns, and schedules.
 url: https://github.com/ldab/kiln-ledger

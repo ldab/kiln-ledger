@@ -13,8 +13,9 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pillow_heif import register_heif_opener
 
 register_heif_opener(thumbnails=False, depth_images=False, aux_images=False)
-LIMIT = 16 * 1024 * 1024
-MAX_PIXELS = 30_000_000
+LIMIT = 48 * 1024 * 1024
+MAX_PIXELS = 60_000_000
+PHOTO_EDGE = 1600
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 PREFIX = re.compile(r"/api/hassio_ingress/[a-zA-Z0-9_-]+/?")
 SUPERVISOR_IP = "172.30.32.2"
@@ -42,6 +43,16 @@ def create_app(data_dir=None, ingress_only=True):
               notes TEXT NOT NULL,
               photo BLOB NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS choices (
+              id INTEGER PRIMARY KEY,
+              kind TEXT NOT NULL CHECK (kind IN ('kiln', 'schedule')),
+              value TEXT NOT NULL COLLATE NOCASE,
+              UNIQUE (kind, value)
+            );
+            INSERT OR IGNORE INTO choices (kind, value)
+              SELECT 'kiln', kiln FROM firings WHERE kiln <> '';
+            INSERT OR IGNORE INTO choices (kind, value)
+              SELECT 'schedule', schedule FROM firings WHERE schedule <> '';
             CREATE INDEX IF NOT EXISTS firings_date ON firings (fired_on DESC, id DESC);
         """)
         conn.execute("INSERT OR IGNORE INTO metadata VALUES ('secret', ?)", (secrets.token_hex(32),))
@@ -49,7 +60,7 @@ def create_app(data_dir=None, ingress_only=True):
 
     app.config.update(
         MAX_CONTENT_LENGTH=LIMIT + 64 * 1024,
-        MAX_FORM_MEMORY_SIZE=64 * 1024,
+        MAX_FORM_MEMORY_SIZE=500_000,
         MAX_FORM_PARTS=10,
         SESSION_COOKIE_NAME="kiln_ledger_session",
         SESSION_COOKIE_HTTPONLY=True,
@@ -74,7 +85,19 @@ def create_app(data_dir=None, ingress_only=True):
             session["csrf"] = secrets.token_urlsafe(32)
         return session["csrf"]
 
-    def show(form=None, error=None, status=200):
+    def valid_token():
+        return bool(session.get("csrf")) and compare_digest(
+            session["csrf"].encode(), request.form.get("csrf", "").encode()
+        )
+
+    def choice_id(raw):
+        try:
+            number = int(raw)
+            return number if 0 < number <= 2**63 - 1 else None
+        except (ValueError, TypeError):
+            return None
+
+    def show(form=None, error=None, status=200, open_choice=None):
         kiln = request.args.get("kiln", "").strip()[:80]
         try:
             page = min(100000, max(1, int(request.args.get("page", "1"))))
@@ -88,12 +111,21 @@ def create_app(data_dir=None, ingress_only=True):
         with closing(db()) as conn:
             rows = conn.execute(query + " ORDER BY fired_on DESC, id DESC LIMIT 25 OFFSET ?",
                                 (*args, (page - 1) * 24)).fetchall()
-            kilns = conn.execute(
-                "SELECT MIN(kiln) AS name FROM firings GROUP BY kiln COLLATE NOCASE ORDER BY name"
-            ).fetchall()
-        return render_template("index.html", rows=rows[:24], kilns=kilns, kiln=kiln, page=page,
+            choices = {
+                kind: conn.execute("SELECT id, value FROM choices WHERE kind = ? ORDER BY value", (kind,)).fetchall()
+                for kind in ("kiln", "schedule")
+            }
+        if form is None:
+            form = {
+                "kiln_id": choice_id(request.args.get("kiln_id")) or next(
+                    (item["id"] for item in choices["kiln"] if item["value"].casefold() == kiln.casefold()), None
+                ),
+                "schedule_id": choice_id(request.args.get("schedule_id")),
+            }
+        return render_template("index.html", rows=rows[:24], kilns=choices["kiln"],
+                               schedules=choices["schedule"], kiln=kiln, page=page,
                                has_next=len(rows) > 24, csrf=token(), error=error,
-                               form=form if form is not None else {"kiln": kiln}), status
+                               form=form, open_choice=open_choice), status
 
     @app.after_request
     def headers(response):
@@ -101,7 +133,7 @@ def create_app(data_dir=None, ingress_only=True):
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
-            "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'",
+            "Content-Security-Policy": "default-src 'none'; img-src 'self' blob:; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'",
         })
         return response
 
@@ -109,47 +141,73 @@ def create_app(data_dir=None, ingress_only=True):
     def index():
         return show()
 
+    @app.post("/choices/<kind>")
+    def add_choice(kind):
+        if kind not in ("kiln", "schedule"):
+            abort(404)
+        if not valid_token():
+            return show(error="This form expired. Reload the page and try again.", status=403)
+        value = request.form.get("value", "").strip()
+        limit = 80 if kind == "kiln" else 4000
+        if not value or len(value) > limit:
+            return show(error=f"Enter a {kind} of at most {limit} characters.", status=400,
+                        open_choice=kind)
+        with closing(db()) as conn, conn:
+            conn.execute("INSERT OR IGNORE INTO choices (kind, value) VALUES (?, ?)", (kind, value))
+            saved = conn.execute("SELECT id FROM choices WHERE kind = ? AND value = ?", (kind, value)).fetchone()
+        return redirect(url_for("index", **{f"{kind}_id": saved["id"]}), code=303)
+
     @app.post("/firings")
     def add_firing():
-        if not session.get("csrf") or not compare_digest(
-                session["csrf"].encode(), request.form.get("csrf", "").encode()):
+        if not valid_token():
             return show(error="This form expired. Reload the page and try again.", status=403)
-        values = {k: request.form.get(k, "").strip() for k in ("fired_on", "kiln", "schedule", "notes")}
+        values = {k: request.form.get(k, "").strip() for k in ("fired_on", "notes")}
+        values["kiln_id"] = choice_id(request.form.get("kiln_id"))
+        schedule_field = request.form.get("schedule_id", "")
+        values["schedule_id"] = choice_id(schedule_field)
         try:
             actual = date.fromisoformat(values["fired_on"])
             if actual.isoformat() != values["fired_on"]:
                 raise ValueError
         except ValueError:
             return show(values, "Enter a valid firing date.", 400)
-        for key, size in (("kiln", 80), ("schedule", 4000), ("notes", 4000)):
-            if (key != "notes" and not values[key]) or len(values[key]) > size:
-                return show(values, f"Check the {key} field (maximum {size} characters).", 400)
+        with closing(db()) as conn:
+            kiln = conn.execute("SELECT value FROM choices WHERE kind = 'kiln' AND id = ?", (values["kiln_id"],)).fetchone()
+            schedule = conn.execute("SELECT value FROM choices WHERE kind = 'schedule' AND id = ?", (values["schedule_id"],)).fetchone()
+        if kiln is None:
+            return show(values, "Choose a saved kiln or add one first.", 400)
+        if schedule_field and schedule is None:
+            return show(values, "Choose a saved schedule or leave it blank.", 400)
+        if len(values["notes"]) > 4000:
+            return show(values, "Notes can be up to 4,000 characters.", 400)
         photo = request.files.get("photo")
         if not photo or not photo.filename:
             return show(values, "Choose a cone photo.", 400)
-        payload = photo.stream.read(LIMIT + 1)
-        if len(payload) > LIMIT:
-            return show(values, "Choose an image under 16 MB.", 413)
+        photo.stream.seek(0, os.SEEK_END)
+        size = photo.stream.tell()
+        photo.stream.seek(0)
+        if size > LIMIT:
+            return show(values, "Choose an image under 48 MB.", 413)
         try:
-            with Image.open(BytesIO(payload), formats=("JPEG", "PNG", "WEBP", "HEIF")) as original:
+            with Image.open(photo.stream, formats=("JPEG", "PNG", "WEBP", "HEIF")) as original:
                 if original.width * original.height > MAX_PIXELS:
-                    raise ValueError
+                    return show(values, "This photo has too many pixels. Try a smaller copy.", 400)
                 picture = ImageOps.exif_transpose(original)
-                picture.thumbnail((1800, 1800), Image.Resampling.LANCZOS)
+                picture.thumbnail((PHOTO_EDGE, PHOTO_EDGE), Image.Resampling.LANCZOS)
                 rgb = picture.convert("RGB")
                 rgb.info.clear()
                 encoded = BytesIO()
-                rgb.save(encoded, "JPEG", quality=88, optimize=True)
+                rgb.save(encoded, "JPEG", quality=84, optimize=True)
         except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
             return show(values, "That photo couldn’t be read. Try a JPEG, PNG, WebP or HEIC.", 400)
         with closing(db()) as conn, conn:
             conn.execute("INSERT INTO firings (fired_on, kiln, schedule, notes, photo) VALUES (?,?,?,?,?)",
-                         (values["fired_on"], values["kiln"], values["schedule"], values["notes"], encoded.getvalue()))
+                         (values["fired_on"], kiln["value"], schedule["value"] if schedule else "", values["notes"], encoded.getvalue()))
         return redirect(url_for("index"), code=303)
 
     @app.errorhandler(413)
     def too_large(_):
-        return show(error="The upload is too large. Choose a photo under 16 MB.", status=413)
+        return show(error="The upload is too large. Choose a photo under 48 MB.", status=413)
 
     @app.get("/photos/<int:entry_id>")
     def image(entry_id):

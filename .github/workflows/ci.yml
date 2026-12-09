@@ -1,0 +1,27 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: 'python -m pip install --only-binary=:all: -r kiln_ledger/requirements.txt'
+      - name: Run tests
+        run: 'python -m unittest discover -s tests -v'
+      - name: Check browser script
+        run: 'node --check kiln_ledger/static/ledger.js'
+      - name: Build Home Assistant app image
+        run: 'docker build -t kiln-ledger:ci kiln_ledger'
