@@ -50,3 +50,7 @@ Records and photos are stored in the app’s private `/data/kiln-ledger.sqlite3`
 
   Open http://127.0.0.1:5000. The development server is for local testing, not network access. For Home Assistant development, copy only the `kiln_ledger` folder into the host’s `local_apps` share (also called `addons`), then install the local app.
 - See the [app changelog](kiln_ledger/CHANGELOG.md) for what changed.
+
+## License
+
+Copyright © 2026 Leonardo Bispo. Kiln Ledger is licensed under the [WTFPL, version 2](LICENSE). Third-party dependencies retain their own licenses.
