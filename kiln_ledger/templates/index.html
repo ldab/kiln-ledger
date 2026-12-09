@@ -55,4 +55,11 @@
     {% if page > 1 %}<a href="{{ url_for('index', kiln=kiln, page=page-1, view=view) }}">Newer firings</a>{% endif %}
     {% if has_next %}<a href="{{ url_for('index', kiln=kiln, page=page+1, view=view) }}">Older firings</a>{% endif %}
   </nav>{% endif %}
+  <dialog id="photo-viewer" aria-labelledby="photo-title">
+    <div class="history-heading">
+      <h2 id="photo-title">Cone photo</h2>
+      <button type="button" class="close-photo" autofocus>Close</button>
+    </div>
+    <img alt="">
+  </dialog>
 {% endblock %}

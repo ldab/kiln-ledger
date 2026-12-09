@@ -12,7 +12,7 @@ Requires Home Assistant OS on **amd64** or **aarch64**. It’s an app (formerly 
 
 ## Log a firing
 
-Select **Log firing → Add kiln** to save a kiln name. Then choose the kiln and firing date, upload a photo of your Orton witness cone, and select **Save firing**. **Schedule and notes are optional.** Use **Add schedule** if you want to reuse a firing program.
+Select **Log firing**, choose a kiln and firing date, upload a photo of your Orton witness cone, and select **Save firing**. To save a new kiln, choose **Add kiln…** at the bottom of the kiln dropdown. **Schedule and notes are optional.** Choose **Add schedule…** in the schedule dropdown to save a reusable firing program.
 
 Use **List** for a compact history and **Photos** for larger cone images. Choose a kiln and select **Filter** to see only its firings.
 

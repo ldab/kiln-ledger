@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- Move Add kiln and Add schedule to the bottom of their dropdowns. New choices are saved without resetting the firing form.
+- Preview cone photos with a Close button that returns to the same place in history.
+
 ## 0.3.1
 
 - Add a witness-cone icon and wordmark for the Home Assistant app store.

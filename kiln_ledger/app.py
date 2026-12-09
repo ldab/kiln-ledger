@@ -8,7 +8,7 @@ import re
 import secrets
 import sqlite3
 
-from flask import Flask, abort, redirect, render_template, request, send_file, session, url_for
+from flask import Flask, abort, jsonify, redirect, render_template, request, send_file, session, url_for
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pillow_heif import register_heif_opener
 
@@ -97,7 +97,7 @@ def create_app(data_dir=None, ingress_only=True):
         except (ValueError, TypeError):
             return None
 
-    def render_log(form=None, error=None, status=200, open_choice=None):
+    def render_log(form=None, error=None, status=200):
         with closing(db()) as conn:
             choices = {
                 kind: conn.execute("SELECT id, value FROM choices WHERE kind = ? ORDER BY value", (kind,)).fetchall()
@@ -109,7 +109,7 @@ def create_app(data_dir=None, ingress_only=True):
                 "schedule_id": choice_id(request.args.get("schedule_id")),
             }
         return render_template("log.html", kilns=choices["kiln"], schedules=choices["schedule"],
-                               csrf=token(), error=error, form=form, open_choice=open_choice), status
+                               csrf=token(), error=error, form=form), status
 
     @app.after_request
     def headers(response):
@@ -117,7 +117,7 @@ def create_app(data_dir=None, ingress_only=True):
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
-            "Content-Security-Policy": "default-src 'none'; img-src 'self' blob:; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'",
+            "Content-Security-Policy": "default-src 'none'; img-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'",
         })
         return response
 
@@ -153,16 +153,22 @@ def create_app(data_dir=None, ingress_only=True):
     def add_choice(kind):
         if kind not in ("kiln", "schedule"):
             abort(404)
+        wants_json = request.accept_mimetypes.best_match(("text/html", "application/json")) == "application/json"
+
+        def error(message, status):
+            return (jsonify(error=message), status) if wants_json else render_log(error=message, status=status)
+
         if not valid_token():
-            return render_log(error="This form expired. Reload the page and try again.", status=403)
+            return error("This form expired. Reload the page and try again.", 403)
         value = request.form.get("value", "").strip()
         limit = 80 if kind == "kiln" else 4000
         if not value or len(value) > limit:
-            return render_log(error=f"Enter a {kind} of at most {limit} characters.", status=400,
-                        open_choice=kind)
+            return error(f"Enter a {kind} of at most {limit} characters.", 400)
         with closing(db()) as conn, conn:
             conn.execute("INSERT OR IGNORE INTO choices (kind, value) VALUES (?, ?)", (kind, value))
-            saved = conn.execute("SELECT id FROM choices WHERE kind = ? AND value = ?", (kind, value)).fetchone()
+            saved = conn.execute("SELECT id, value FROM choices WHERE kind = ? AND value = ?", (kind, value)).fetchone()
+        if wants_json:
+            return jsonify(id=str(saved["id"]), value=saved["value"])
         return redirect(url_for("log", **{f"{kind}_id": saved["id"]}), code=303)
 
     @app.post("/firings")

@@ -4,46 +4,46 @@
     <div class="history-heading"><h1 id="new">Log firing</h1>
       <a class="button" href="{{ url_for('index') }}">Cancel</a></div>
     {% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
-    <div class="choices">
-      <details{% if not kilns or open_choice == 'kiln' %} open{% endif %}>
-        <summary>Add kiln</summary>
-        <form class="choice" method="post" action="{{ url_for('add_choice', kind='kiln') }}">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <label for="new-kiln">Kiln name</label>
-          <input id="new-kiln" name="value" maxlength="80" required>
-          <button type="submit">Add kiln</button>
-        </form>
-      </details>
-      <details{% if open_choice == 'schedule' %} open{% endif %}>
-        <summary>Add schedule</summary>
-        <form class="choice" method="post" action="{{ url_for('add_choice', kind='schedule') }}">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <label for="new-schedule">Schedule</label>
-          <textarea id="new-schedule" name="value" rows="3" maxlength="4000" required placeholder="Name on the first line; program details below if needed"></textarea>
-          <button type="submit">Add schedule</button>
-        </form>
-      </details>
-    </div>
     <form method="post" enctype="multipart/form-data" action="{{ url_for('add_firing') }}" id="firing">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="fields">
         <label>Firing date <input type="date" name="fired_on" value="{{ form.get('fired_on', '') }}" required></label>
         <label>Kiln
-          <select name="kiln_id" required>
+          <select name="kiln_id" data-choice="kiln" required>
             <option value="">Select kiln</option>
             {% for item in kilns %}<option value="{{ item.id }}"{% if form.get('kiln_id') == item.id %} selected{% endif %}>{{ item.value }}</option>{% endfor %}
+            <option value="add" hidden>Add kiln…</option>
           </select>
         </label>
       </div>
       <label>Schedule <span class="optional">(optional)</span>
-        <select name="schedule_id">
+        <select name="schedule_id" data-choice="schedule">
           <option value="">No schedule</option>
           {% for item in schedules %}<option value="{{ item.id }}"{% if form.get('schedule_id') == item.id %} selected{% endif %}>{{ item.value|replace('\n', ' · ')|truncate(100, true) }}</option>{% endfor %}
+          <option value="add" hidden>Add schedule…</option>
         </select>
       </label>
       <label>Cone photo <input type="file" name="photo" accept="image/*,.heic,.heif" required></label>
       <label>Notes <span class="optional">(optional)</span><textarea name="notes" rows="2" maxlength="4000">{{ form.get('notes', '') }}</textarea></label>
-      <button type="submit"{% if not kilns %} disabled{% endif %}>Save firing</button>
+      <button type="submit" id="save-firing"{% if not kilns %} disabled{% endif %}>Save firing</button>
     </form>
   </section>
+  {% for kind in ('kiln', 'schedule') %}
+  <dialog id="add-{{ kind }}" aria-labelledby="add-{{ kind }}-title">
+    <h2 id="add-{{ kind }}-title">Add {{ kind }}</h2>
+    <form method="post" action="{{ url_for('add_choice', kind=kind) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if kind == 'kiln' %}
+        <label>Kiln name <input name="value" maxlength="80" required autofocus></label>
+      {% else %}
+        <label>Schedule <textarea name="value" rows="3" maxlength="4000" required autofocus placeholder="Name on the first line; program details below if needed"></textarea></label>
+      {% endif %}
+      <p class="error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="cancel-choice">Cancel</button>
+        <button type="submit" class="primary">Add {{ kind }}</button>
+      </div>
+    </form>
+  </dialog>
+  {% endfor %}
 {% endblock %}

@@ -67,3 +67,82 @@ if (form && "FormDataEvent" in window && typeof form.requestSubmit === "function
     }
   });
 }
+
+for (const select of document.querySelectorAll("select[data-choice]")) {
+  const dialog = document.getElementById("add-" + select.dataset.choice);
+  if (!dialog || typeof dialog.showModal !== "function") continue;
+  const add = select.querySelector('option[value="add"]');
+  const choiceForm = dialog.querySelector("form");
+  const cancel = dialog.querySelector(".cancel-choice");
+  const submit = dialog.querySelector('button[type="submit"]');
+  const error = dialog.querySelector('[role="alert"]');
+  let previous = select.value;
+  add.hidden = false;
+  select.addEventListener("change", () => {
+    if (select.value !== "add") {
+      previous = select.value;
+      return;
+    }
+    select.value = previous;
+    choiceForm.reset();
+    error.hidden = true;
+    dialog.showModal();
+  });
+  cancel.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("cancel", event => {
+    if (submit.disabled) event.preventDefault();
+  });
+  dialog.addEventListener("close", () => select.focus());
+  choiceForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    submit.disabled = cancel.disabled = true;
+    error.hidden = true;
+    try {
+      const response = await fetch(choiceForm.action, {
+        method: "POST",
+        headers: {Accept: "application/json"},
+        body: new URLSearchParams(new FormData(choiceForm)),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        error.textContent = data.error || "Could not save this option. Try again.";
+        error.hidden = false;
+        return;
+      }
+      if (!Array.from(select.options).some(option => option.value === data.id)) {
+        const name = data.value.replaceAll("\n", " · ");
+        const label = name.length > 100 ? name.slice(0, 97) + "…" : name;
+        select.add(new Option(label, data.id), add);
+      }
+      previous = select.value = data.id;
+      if (select.dataset.choice === "kiln") document.getElementById("save-firing").disabled = false;
+      dialog.close();
+    } catch {
+      error.textContent = "Could not save this option. Check the connection and try again.";
+      error.hidden = false;
+    } finally {
+      submit.disabled = cancel.disabled = false;
+    }
+  });
+}
+
+const viewer = document.getElementById("photo-viewer");
+if (viewer && typeof viewer.showModal === "function") {
+  let openedFrom;
+  const image = viewer.querySelector("img");
+  viewer.querySelector(".close-photo").addEventListener("click", () => viewer.close());
+  viewer.addEventListener("close", () => {
+    image.removeAttribute("src");
+    openedFrom?.focus({preventScroll: true});
+  });
+  document.querySelector(".records").addEventListener("click", event => {
+    const link = event.target.closest("a.photo");
+    if (!link || event.defaultPrevented || event.button !== 0 ||
+        event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openedFrom = link;
+    image.alt = link.querySelector("img").alt;
+    image.src = link.href;
+    viewer.showModal();
+  });
+}

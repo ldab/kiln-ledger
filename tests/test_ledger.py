@@ -77,6 +77,19 @@ class LedgerTest(unittest.TestCase):
         self.assertNotIn(b'id="firing"', result.data)
         self.assertIn(b'class="records list"', self.client.get("/?view=list").data)
 
+    def test_inline_choice_returns_saved_value_and_rejects_bad_input(self):
+        headers = {"Accept": "application/json"}
+        csrf = self.csrf(self.client)
+        def post(value, token=csrf):
+            return self.client.post("/choices/kiln", data={"value": value, "csrf": token}, headers=headers)
+        first = post("Test kiln")
+        self.assertEqual(first.status_code, 200)
+        saved = first.get_json()
+        self.assertEqual(saved["value"], "Test kiln")
+        self.assertEqual(saved, post("test kiln").get_json())
+        self.assertEqual(post(" ").status_code, 400)
+        self.assertEqual(post("Other kiln", token="bad").status_code, 403)
+
     def test_choice_validation(self):
         kiln = self.add_choice(self.client, "kiln", "Big kiln")
         self.assertEqual(kiln, self.add_choice(self.client, "kiln", "big kiln"))
