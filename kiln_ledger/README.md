@@ -1,5 +1,5 @@
 # Kiln Ledger
 
-A pottery kiln firing log for Home Assistant. Keep Orton witness cone photos, firing dates, kilns, schedules and notes together. Browse past firings in a compact list or photo view, and filter by kiln.
+A pottery kiln firing log for Home Assistant. Keep witness cone photos, firing dates, kilns, optional schedules, and notes together.
 
-Records and photos stay on this Home Assistant instance. The app doesn’t monitor or control your kiln.
+Start the app and select **Open Web UI → Log firing** to get going. The **Documentation** tab has the quick-start and backup instructions.

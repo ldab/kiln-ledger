@@ -1,16 +1,23 @@
-History opens in a compact list. Switch to **Photos** for larger images, or
-select **Log firing** to open the form.
+## Log your first firing
 
-Open **Kiln Ledger** from Home Assistant. Choose a witness cone photo, enter the
-firing date, and choose a saved kiln. Schedule and notes are optional.
-Use **Add kiln** or **Add schedule** to save reusable choices. Use the kiln filter to
-review past firings. Tap a photo to see it larger.
+1. On the app’s **Info** tab, select **Start** if it isn’t running, then **Open Web UI**. No configuration is needed.
+2. Select **Log firing → Add kiln**. Give the kiln a name, such as **Studio kiln**.
+3. Enter the **firing date**, choose the **kiln**, and upload a photo of the witness cone. Add notes if useful, then select **Save firing**.
 
-Entries and photos stay on this Home Assistant instance. Include Kiln Ledger in
-Home Assistant backups. No configuration is required. This app does not monitor
-or control your kiln.
+**Schedule is optional.** Leave it on **No schedule**, or use **Add schedule** to save a program for future firings. Put its name on the first line and the ramp, hold, and cooling details below it.
 
-## Help
+## Find a past firing
 
-See the [installation guide and changelog](https://github.com/ldab/kiln-ledger).
-For a bug or feature request, open a [GitHub issue](https://github.com/ldab/kiln-ledger/issues/new/choose).
+- **List** shows compact entries. Expand the text under an entry to read its schedule or notes.
+- **Photos** shows larger images. Select a cone photo to open it at full saved size.
+- To see firings from one kiln, choose it under **Kiln** and select **Filter**.
+
+**Tip:** Add the cone number and shelf position to your notes, for example: “Cone 6, middle shelf, tip just above the base.”
+
+## Back up your records
+
+Include **Kiln Ledger** under **Apps** in your Home Assistant backup. That saves both the firings and the photos. Selecting only **Local apps** backs up the app’s source files, not its records.
+
+Kiln Ledger does not monitor or control the kiln.
+
+[Report a problem](https://github.com/ldab/kiln-ledger/issues/new/choose) · [Changelog](https://github.com/ldab/kiln-ledger/blob/main/kiln_ledger/CHANGELOG.md)

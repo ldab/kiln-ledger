@@ -1,55 +1,46 @@
-<img src="kiln_ledger/logo.png" alt="Kiln Ledger logo: a fired witness cone drawn on a ledger page" width="250" height="100">
-
 # Kiln Ledger: Kiln Firing Log for Home Assistant
 
-Kiln Ledger is a self-hosted **pottery kiln firing log for Home Assistant OS**. Save Orton witness cone photos with the firing date, kiln, optional firing schedule, and notes. Look up previous firings across multiple kilns without sorting through physical cone packs or a phone’s photo library.
-
-[![Add the Kiln Ledger app repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fldab%2Fkiln-ledger)
-[![GitHub Actions CI](https://github.com/ldab/kiln-ledger/actions/workflows/ci.yml/badge.svg)](https://github.com/ldab/kiln-ledger/actions/workflows/ci.yml)
-
-![Kiln Ledger firing history with witness cone photos, kiln names and schedules (illustrative data)](docs/assets/firing-history.png)
-
-## What it does
-
-- A compact firing history, with **List** and **Photos** views and a filter by kiln.
-- Reusable kiln and schedule choices. Schedule and notes are optional; changing a future schedule doesn’t rewrite your firing history.
-- Cone photo uploads from your phone, including HEIC. Photos are compressed where the browser supports it and stored as JPEGs.
-- One local SQLite file for firing records and photos. No separate account, service, or subscription.
-
-Kiln Ledger is a **logbook**, not a kiln controller or a temperature monitor.
+Log pottery kiln firings with a witness cone photo, date, and kiln. Add a reusable firing schedule or notes when you need them. Data stays on your Home Assistant instance.
 
 ## Install on Home Assistant OS
 
-Requires Home Assistant OS on **amd64** or **aarch64**. Kiln Ledger is a Home Assistant app (formerly called an add-on), not a HACS integration.
+1. [Add the Kiln Ledger repository to Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fldab%2Fkiln-ledger) and confirm. To do it manually, go to **Settings → Apps → Install app → ⋮ → Repositories** and add `https://github.com/ldab/kiln-ledger`.
+2. Find **Kiln Ledger** in the app store, then select **Install** and **Start**.
+3. Select **Open Web UI**. For quick access, enable **Show in sidebar**.
 
-1. Click the **Add repository** badge above and confirm in Home Assistant. Alternatively, open **Settings → Apps → Install app → ⋮ → Repositories** and add https://github.com/ldab/kiln-ledger. Older versions label these menus **Add-ons** and **Add-on Store**.
-2. Open **Kiln Ledger** in the app store, then select **Install** and **Start**. The first install builds the app on your Home Assistant host.
-3. Select **Open Web UI**. Turn on **Show in sidebar** if you want quick access.
-4. Choose **Log firing → Add kiln**, then record your first firing.
+Requires Home Assistant OS on **amd64** or **aarch64**. It’s an app (formerly called an add-on), not a HACS integration.
 
-Once installed from this repository, update it from the Home Assistant app page when a new version appears. No Samba copy is required.
+## Log a firing
 
-### Already using a local install?
+Select **Log firing → Add kiln** to save a kiln name. Then choose the kiln and firing date, upload a photo of your Orton witness cone, and select **Save firing**. **Schedule and notes are optional.** Use **Add schedule** if you want to reuse a firing program.
 
-Home Assistant treats an app installed from a repository as a separate instance from a copy installed through Samba or SSH. Your existing records **do not move automatically**. If you have data in the local install, keep it installed and back it up before trying the repository version. Do not uninstall the original until you’ve verified your data in the new instance.
+Use **List** for a compact history and **Photos** for larger cone images. Choose a kiln and select **Filter** to see only its firings.
 
-## Backups and privacy
+<img src="docs/assets/firing-history.png" width="640" alt="Example Kiln Ledger history showing witness cone photos for two kilns">
 
-Records and photos are stored in the app’s private `/data/kiln-ledger.sqlite3` file. Include **Kiln Ledger** in your Home Assistant backups, not just the **Local apps** source folder. The app does not send records or photos to GitHub or another service.
+## Updates and backups
 
-## Report a problem or contribute
+- **Updates:** Install new versions from the app’s page in Home Assistant. No Samba copy needed for a repo install.
+- **Backups:** Include **Kiln Ledger** under **Apps** to save your records and photos. The separate **Local apps** folder is only the app source.
+- **Switching from a local install:** The repository install does not automatically import the local copy’s records. Back up the local app and keep it installed until you’ve verified any data you want to keep.
 
-- [Open an issue](https://github.com/ldab/kiln-ledger/issues/new/choose) for a bug or feature request. For installation problems, include the app version and a short, redacted log excerpt.
-- Run the app locally with Python 3.12:
+Kiln Ledger stores records and photos in SQLite on your host. It doesn’t monitor or control the kiln.
 
-      python3 -m venv .venv
-      . .venv/bin/activate
-      pip install -r kiln_ledger/requirements.txt
-      python -m unittest discover -s tests -v
-      flask --app 'kiln_ledger.app:create_app("./local-data", False)' run
+## Help and development
 
-  Open http://127.0.0.1:5000. The development server is for local testing, not network access. For Home Assistant development, copy only the `kiln_ledger` folder into the host’s `local_apps` share (also called `addons`), then install the local app.
-- See the [app changelog](kiln_ledger/CHANGELOG.md) for what changed.
+[Home Assistant quick-start](kiln_ledger/DOCS.md) · [Report a problem](https://github.com/ldab/kiln-ledger/issues/new/choose) · [Changelog](kiln_ledger/CHANGELOG.md) · [CI checks](https://github.com/ldab/kiln-ledger/actions/workflows/ci.yml)
+
+To develop locally with Python 3.12:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r kiln_ledger/requirements.txt
+python -m unittest discover -s tests -v
+flask --app 'kiln_ledger.app:create_app("./local-data", False)' run
+```
+
+Open `http://127.0.0.1:5000`. The development server is for local testing only.
 
 ## License
 
