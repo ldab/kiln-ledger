@@ -10,8 +10,9 @@
   </header>
   <div class="history">
     <nav class="view-switch" aria-label="History view">
-      <a class="button" href="{{ url_for('index', view='list', kiln=kiln, page=page) }}"{% if view == 'list' %} aria-current="true"{% endif %}>List</a>
-      <a class="button" href="{{ url_for('index', view='photos', kiln=kiln, page=page) }}"{% if view == 'photos' %} aria-current="true"{% endif %}>Photos</a>
+      {% for mode in views %}
+        <a class="button" href="{{ url_for('index', view=mode, kiln=kiln, page=page) }}"{% if view == mode %} aria-current="true"{% endif %}>{{ mode|capitalize }}</a>
+      {% endfor %}
     </nav>
     {% if kilns %}
     <form class="filter" method="get" action="{{ url_for('index') }}">
@@ -31,10 +32,11 @@
     <article class="panel">
       <a class="photo" href="{{ url_for('image', entry_id=row.id) }}"><img alt="Witness cone photo for {{ row.kiln }}, {{ row.fired_on }}" src="{{ url_for('image', entry_id=row.id) }}" loading="lazy"></a>
       <div class="details">
-        {% if view == 'list' %}
+        {% if view != 'grid' %}
           <div class="record-heading">
             <h3>{{ row.kiln }}</h3>
             <time datetime="{{ row.fired_on }}">{{ row.fired_on }}</time>
+            {% if row.energy_wh is not none %}<span class="energy">{{ row.energy_wh|kwh }} kWh</span>{% endif %}
           </div>
           {% if row.schedule or row.notes %}
             <details class="record-details">
@@ -45,6 +47,7 @@
         {% else %}
           <time datetime="{{ row.fired_on }}">{{ row.fired_on }}</time>
           <h3>{{ row.kiln }}</h3>
+          {% if row.energy_wh is not none %}<p class="energy">{{ row.energy_wh|kwh }} kWh</p>{% endif %}
           {{ details(row) }}
         {% endif %}
       </div>

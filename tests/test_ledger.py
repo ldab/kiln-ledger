@@ -34,12 +34,12 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(response.status_code, 303)
         return parse_qs(urlparse(response.headers["Location"]).query)[f"{kind}_id"][0]
 
-    def submit(self, client, kiln_id, schedule_id="", fired_on="2026-12-09", photo=None, csrf=None, **options):
+    def submit(self, client, kiln_id, schedule_id="", fired_on="2026-12-09", photo=None, csrf=None, energy_kwh="", **options):
         if csrf is None:
             csrf = self.csrf(client, **options)
         return client.post("/firings", data={
             "csrf": csrf, "kiln_id": kiln_id, "schedule_id": schedule_id, "fired_on": fired_on,
-            "notes": "<test> middle shelf", "photo": (photo if photo is not None else self.photo(), "cone"),
+            "energy_kwh": energy_kwh, "notes": "<test> middle shelf", "photo": (photo if photo is not None else self.photo(), "cone"),
         }, **options)
 
     def test_persistence_history_and_filter(self):
@@ -68,11 +68,13 @@ class LedgerTest(unittest.TestCase):
         self.assertNotIn(b'id="firing"', home.data)
         self.assertIn(b'href="/log"', home.data)
         self.assertIn(b'id="firing"', self.client.get("/log").data)
-        photos = self.client.get("/?kiln=Big+kiln&view=photos")
-        self.assertIn(b'class="records photos"', photos.data)
-        self.assertIn(b'href="/log?kiln_id=', photos.data)
+        cards = self.client.get("/?kiln=Big+kiln&view=cards")
+        self.assertIn(b'class="records cards"', cards.data)
+        self.assertIn(b'href="/log?kiln_id=', cards.data)
         result = self.submit(self.client, kiln, follow_redirects=True)
-        self.assertIn(b'class="records photos"', result.data)
+        self.assertIn(b'class="records cards"', result.data)
+        self.assertIn(b'class="records grid"', self.client.get("/?view=grid").data)
+        self.assertIn(b'class="records grid"', self.client.get("/?view=photos").data)
         self.assertIn(b'Big kiln', result.data)
         self.assertNotIn(b'id="firing"', result.data)
         self.assertIn(b'class="records list"', self.client.get("/?view=list").data)
@@ -89,6 +91,21 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(saved, post("test kiln").get_json())
         self.assertEqual(post(" ").status_code, 400)
         self.assertEqual(post("Other kiln", token="bad").status_code, 403)
+
+    def test_energy_accepts_optional_decimal_and_zero(self):
+        kiln = self.add_choice(self.client, "kiln", "Big kiln")
+        for value in ("12,345", "0", ""):
+            self.assertEqual(self.submit(self.client, kiln, energy_kwh=value).status_code, 303)
+        for value in ("-1", "1e2", "1.0001", "NaN"):
+            self.assertEqual(self.submit(self.client, kiln, energy_kwh=value).status_code, 400)
+        for view in ("list", "cards", "grid"):
+            html = self.client.get("/?view=" + view).data
+            self.assertIn(b"12.345 kWh", html)
+            self.assertIn(b">0 kWh<", html)
+            self.assertEqual(html.count(b" kWh"), 2)
+        with sqlite3.connect(Path(self.data.name) / "kiln-ledger.sqlite3") as db:
+            self.assertEqual(db.execute("SELECT energy_wh FROM firings ORDER BY id").fetchall(),
+                             [(12345,), (0,), (None,)])
 
     def test_choice_validation(self):
         kiln = self.add_choice(self.client, "kiln", "Big kiln")
@@ -124,6 +141,7 @@ class LedgerTest(unittest.TestCase):
         path = Path(self.data.name) / "kiln-ledger.sqlite3"
         with sqlite3.connect(path) as db:
             db.execute("DROP TABLE choices")
+            db.execute("ALTER TABLE firings DROP COLUMN energy_wh")
             db.execute("INSERT INTO firings VALUES (?, ?, ?, ?, ?, ?)",
                        (1, "2026-12-08", "Old kiln", "Old program", "Old notes", self.photo().getvalue()))
         upgraded = create_app(self.data.name, ingress_only=False).test_client()
@@ -131,6 +149,7 @@ class LedgerTest(unittest.TestCase):
         self.assertRegex(log_html, rb'<option value="\d+"[^>]*>Old kiln</option>')
         self.assertRegex(log_html, rb'<option value="\d+"[^>]*>Old program</option>')
         self.assertIn(b"Old notes", upgraded.get("/").data)
+        self.assertNotIn(b" kWh", upgraded.get("/").data)
         self.assertEqual(upgraded.get("/photos/1").data, self.photo().getvalue())
 
     def test_ingress_prefix_and_peer(self):

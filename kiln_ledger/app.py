@@ -16,6 +16,8 @@ register_heif_opener(thumbnails=False, depth_images=False, aux_images=False)
 LIMIT = 48 * 1024 * 1024
 MAX_PIXELS = 60_000_000
 PHOTO_EDGE = 1600
+ENERGY = re.compile(r"[0-9]{1,6}(?:[.,][0-9]{1,3})?")
+HISTORY_VIEWS = ("list", "cards", "grid")
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 PREFIX = re.compile(r"/api/hassio_ingress/[a-zA-Z0-9_-]+/?")
 SUPERVISOR_IP = "172.30.32.2"
@@ -41,7 +43,8 @@ def create_app(data_dir=None, ingress_only=True):
               kiln TEXT NOT NULL,
               schedule TEXT NOT NULL,
               notes TEXT NOT NULL,
-              photo BLOB NOT NULL
+              photo BLOB NOT NULL,
+              energy_wh INTEGER
             );
             CREATE TABLE IF NOT EXISTS choices (
               id INTEGER PRIMARY KEY,
@@ -55,6 +58,8 @@ def create_app(data_dir=None, ingress_only=True):
               SELECT 'schedule', schedule FROM firings WHERE schedule <> '';
             CREATE INDEX IF NOT EXISTS firings_date ON firings (fired_on DESC, id DESC);
         """)
+        if "energy_wh" not in {column["name"] for column in conn.execute("PRAGMA table_info(firings)")}:
+            conn.execute("ALTER TABLE firings ADD COLUMN energy_wh INTEGER")
         conn.execute("INSERT OR IGNORE INTO metadata VALUES ('secret', ?)", (secrets.token_hex(32),))
         app.secret_key = conn.execute("SELECT value FROM metadata WHERE key='secret'").fetchone()[0]
 
@@ -111,6 +116,11 @@ def create_app(data_dir=None, ingress_only=True):
         return render_template("log.html", kilns=choices["kiln"], schedules=choices["schedule"],
                                csrf=token(), error=error, form=form), status
 
+    @app.template_filter("kwh")
+    def format_kwh(wh):
+        whole, fraction = divmod(wh, 1000)
+        return f"{whole}.{fraction:03d}".rstrip("0").rstrip(".")
+
     @app.after_request
     def headers(response):
         response.headers.update({
@@ -124,15 +134,20 @@ def create_app(data_dir=None, ingress_only=True):
     @app.get("/")
     def index():
         requested_view = request.args.get("view")
-        if requested_view in ("list", "photos"):
+        if requested_view == "photos":
+            requested_view = "grid"
+        if requested_view in HISTORY_VIEWS:
             session["history_view"] = requested_view
         view = session.get("history_view", "list")
+        if view == "photos":
+            view = "grid"
+            session["history_view"] = view
         kiln = request.args.get("kiln", "").strip()[:80]
         try:
             page = min(100000, max(1, int(request.args.get("page", "1"))))
         except ValueError:
             page = 1
-        query = "SELECT id, fired_on, kiln, schedule, notes FROM firings"
+        query = "SELECT id, fired_on, kiln, schedule, notes, energy_wh FROM firings"
         args = ()
         if kiln:
             query += " WHERE kiln = ? COLLATE NOCASE"
@@ -143,7 +158,7 @@ def create_app(data_dir=None, ingress_only=True):
             kilns = conn.execute("SELECT id, value FROM choices WHERE kind = 'kiln' ORDER BY value").fetchall()
         selected = next((item["id"] for item in kilns if item["value"].casefold() == kiln.casefold()), None)
         return render_template("index.html", rows=rows[:24], kilns=kilns, kiln=kiln, page=page,
-                               view=view, has_next=len(rows) > 24, selected_kiln=selected)
+                               view=view, views=HISTORY_VIEWS, has_next=len(rows) > 24, selected_kiln=selected)
 
     @app.get("/log")
     def log():
@@ -175,7 +190,7 @@ def create_app(data_dir=None, ingress_only=True):
     def add_firing():
         if not valid_token():
             return render_log(error="This form expired. Reload the page and try again.", status=403)
-        values = {k: request.form.get(k, "").strip() for k in ("fired_on", "notes")}
+        values = {k: request.form.get(k, "").strip() for k in ("fired_on", "notes", "energy_kwh")}
         values["kiln_id"] = choice_id(request.form.get("kiln_id"))
         schedule_field = request.form.get("schedule_id", "")
         values["schedule_id"] = choice_id(schedule_field)
@@ -194,6 +209,12 @@ def create_app(data_dir=None, ingress_only=True):
             return render_log(values, "Choose a saved schedule or leave it blank.", 400)
         if len(values["notes"]) > 4000:
             return render_log(values, "Notes can be up to 4,000 characters.", 400)
+        energy_wh = None
+        if energy := values["energy_kwh"]:
+            if not ENERGY.fullmatch(energy):
+                return render_log(values, "Enter energy in kWh using up to three decimal places, or leave it blank.", 400)
+            whole, _, fraction = energy.replace(",", ".").partition(".")
+            energy_wh = int(whole) * 1000 + int(fraction.ljust(3, "0"))
         photo = request.files.get("photo")
         if not photo or not photo.filename:
             return render_log(values, "Choose a cone photo.", 400)
@@ -215,8 +236,8 @@ def create_app(data_dir=None, ingress_only=True):
         except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
             return render_log(values, "That photo couldn’t be read. Try a JPEG, PNG, WebP or HEIC.", 400)
         with closing(db()) as conn, conn:
-            conn.execute("INSERT INTO firings (fired_on, kiln, schedule, notes, photo) VALUES (?,?,?,?,?)",
-                         (values["fired_on"], kiln["value"], schedule["value"] if schedule else "", values["notes"], encoded.getvalue()))
+            conn.execute("INSERT INTO firings (fired_on, kiln, schedule, notes, photo, energy_wh) VALUES (?,?,?,?,?,?)",
+                         (values["fired_on"], kiln["value"], schedule["value"] if schedule else "", values["notes"], encoded.getvalue(), energy_wh))
         return redirect(url_for("index"), code=303)
 
     @app.errorhandler(413)
@@ -239,5 +260,7 @@ if __name__ == "__main__":
 
     # Drop forwarded headers other than the dedicated Home Assistant prefix;
     # enforce the Supervisor's direct peer address in the app.
-    serve(create_app(), listen="0.0.0.0:8099", clear_untrusted_proxy_headers=True,
+    app = create_app()
+    print(f"Kiln Ledger {os.environ.get('KILN_LEDGER_VERSION', 'dev')}: SQLite ready; starting web server on port 8099.", flush=True)
+    serve(app, listen="0.0.0.0:8099", clear_untrusted_proxy_headers=True,
           max_request_body_size=LIMIT + 256 * 1024, threads=2)

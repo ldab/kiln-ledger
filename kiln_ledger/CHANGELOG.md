@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Add List, Cards, and Grid history views.
+- Record optional energy usage in kWh. Existing records stay intact and leave energy blank.
+- Log the app version and SQLite readiness at startup, without logging firing records.
+
 ## 0.3.2
 
 - Move Add kiln and Add schedule to the bottom of their dropdowns. New choices are saved without resetting the firing form.
