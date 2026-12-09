@@ -17,6 +17,8 @@ LIMIT = 48 * 1024 * 1024
 MAX_PIXELS = 60_000_000
 PHOTO_EDGE = 1600
 ENERGY = re.compile(r"[0-9]{1,6}(?:[.,][0-9]{1,3})?")
+CONE_OPTIONS = tuple(f"0{n}" for n in range(22, 0, -1)) + ("1", "2", "3", "4", "5", "5½") + tuple(str(n) for n in range(6, 43))
+CHOICE_LIMITS = {"kiln": 80, "schedule": 4000}
 HISTORY_VIEWS = ("list", "cards", "grid")
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 PREFIX = re.compile(r"/api/hassio_ingress/[a-zA-Z0-9_-]+/?")
@@ -35,6 +37,7 @@ def create_app(data_dir=None, ingress_only=True):
         return conn
 
     with closing(db()) as conn, conn:
+        seed_choices = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='choices'").fetchone() is None
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS firings (
@@ -53,12 +56,12 @@ def create_app(data_dir=None, ingress_only=True):
               value TEXT NOT NULL COLLATE NOCASE,
               UNIQUE (kind, value)
             );
-            INSERT OR IGNORE INTO choices (kind, value)
-              SELECT 'kiln', kiln FROM firings WHERE kiln <> '';
-            INSERT OR IGNORE INTO choices (kind, value)
-              SELECT 'schedule', schedule FROM firings WHERE schedule <> '';
             CREATE INDEX IF NOT EXISTS firings_date ON firings (fired_on DESC, id DESC);
         """)
+        if seed_choices:
+            for kind in CHOICE_LIMITS:
+                conn.execute(f"INSERT OR IGNORE INTO choices (kind, value) SELECT ?, {kind} FROM firings WHERE {kind} <> ''",
+                             (kind,))
         columns = {column["name"] for column in conn.execute("PRAGMA table_info(firings)")}
         if "energy_wh" not in columns:
             conn.execute("ALTER TABLE firings ADD COLUMN energy_wh INTEGER")
@@ -111,7 +114,7 @@ def create_app(data_dir=None, ingress_only=True):
             abort(404)
         with closing(db()) as conn:
             row = conn.execute("""
-                SELECT f.id, f.fired_on, f.notes, f.energy_wh, f.cone, length(f.photo) > 0 AS has_photo,
+                SELECT f.id, f.fired_on, f.notes, f.energy_wh, f.cone, f.schedule, length(f.photo) > 0 AS has_photo,
                        k.id AS kiln_id, s.id AS schedule_id
                 FROM firings f
                 LEFT JOIN choices k ON k.kind = 'kiln' AND k.value = f.kiln
@@ -130,6 +133,8 @@ def create_app(data_dir=None, ingress_only=True):
             }
         if form is None and entry is not None:
             form = dict(entry)
+            if entry["schedule"] and entry["schedule_id"] is None:
+                form["schedule_id"] = "recorded"
             form["energy_kwh"] = "" if entry["energy_wh"] is None else format_kwh(entry["energy_wh"])
         if form is None:
             form = {
@@ -137,7 +142,7 @@ def create_app(data_dir=None, ingress_only=True):
                 "schedule_id": choice_id(request.args.get("schedule_id")),
             }
         return render_template("log.html", kilns=choices["kiln"], schedules=choices["schedule"],
-                               csrf=token(), error=error, form=form, entry=entry), status
+                               csrf=token(), error=error, form=form, entry=entry, cones=CONE_OPTIONS), status
 
     @app.template_filter("kwh")
     def format_kwh(wh):
@@ -204,9 +209,46 @@ def create_app(data_dir=None, ingress_only=True):
     def edit_firing(entry_id):
         return render_log(entry=get_firing(entry_id))
 
+    @app.get("/manage")
+    def manage():
+        with closing(db()) as conn:
+            choices = conn.execute("SELECT id, kind, value FROM choices ORDER BY kind, value").fetchall()
+        return render_template("manage.html", choices=choices, item=None)
+
+    @app.route("/manage/<kind>/<int:entry_id>", methods=("GET", "POST"))
+    def edit_choice(kind, entry_id):
+        if kind not in CHOICE_LIMITS or not 0 < entry_id <= 2**63 - 1:
+            abort(404)
+        with closing(db()) as conn, conn:
+            if request.method == "POST":
+                conn.execute("BEGIN IMMEDIATE")
+            item = conn.execute("SELECT id, kind, value FROM choices WHERE kind = ? AND id = ?", (kind, entry_id)).fetchone()
+            if item is None:
+                abort(404)
+            value = item["value"]
+
+            def render(error=None, status=200):
+                return render_template("manage.html", item=item, value=value,
+                                       csrf=token(), error=error, limit=CHOICE_LIMITS[kind]), status
+
+            if request.method == "GET":
+                return render()
+            if not valid_token():
+                return render("This form expired. Reload the page and try again.", 403)
+            value = request.form.get("value", "").strip()
+            if not value or len(value) > CHOICE_LIMITS[kind]:
+                return render(f"Enter a {kind} of at most {CHOICE_LIMITS[kind]} characters.", 400)
+            try:
+                conn.execute("UPDATE choices SET value = ? WHERE id = ?", (value, entry_id))
+            except sqlite3.IntegrityError:
+                return render(f"A {kind} with that value already exists.", 409)
+            if kind == "kiln":
+                conn.execute("UPDATE firings SET kiln = ? WHERE kiln = ? COLLATE NOCASE", (value, item["value"]))
+        return redirect(url_for("manage"), code=303)
+
     @app.post("/choices/<kind>")
     def add_choice(kind):
-        if kind not in ("kiln", "schedule"):
+        if kind not in CHOICE_LIMITS:
             abort(404)
         wants_json = request.accept_mimetypes.best_match(("text/html", "application/json")) == "application/json"
 
@@ -216,7 +258,7 @@ def create_app(data_dir=None, ingress_only=True):
         if not valid_token():
             return error("This form expired. Reload the page and try again.", 403)
         value = request.form.get("value", "").strip()
-        limit = 80 if kind == "kiln" else 4000
+        limit = CHOICE_LIMITS[kind]
         if not value or len(value) > limit:
             return error(f"Enter a {kind} of at most {limit} characters.", 400)
         with closing(db()) as conn, conn:
@@ -239,7 +281,9 @@ def create_app(data_dir=None, ingress_only=True):
 
         values["kiln_id"] = choice_id(request.form.get("kiln_id"))
         schedule_field = request.form.get("schedule_id", "")
-        values["schedule_id"] = choice_id(schedule_field)
+        recorded = (schedule_field == "recorded" and entry is not None
+                    and entry["schedule"] and entry["schedule_id"] is None)
+        values["schedule_id"] = "recorded" if recorded else choice_id(schedule_field)
         try:
             actual = date.fromisoformat(values["fired_on"])
             if actual.isoformat() != values["fired_on"]:
@@ -251,10 +295,10 @@ def create_app(data_dir=None, ingress_only=True):
             schedule = conn.execute("SELECT value FROM choices WHERE kind = 'schedule' AND id = ?", (values["schedule_id"],)).fetchone()
         if kiln is None:
             return invalid("Choose a saved kiln or add one first.")
-        if schedule_field and schedule is None:
+        if schedule_field and schedule is None and not recorded:
             return invalid("Choose a saved schedule or leave it blank.")
-        if len(values["cone"]) > 24:
-            return invalid("Enter a cone of up to 24 characters.")
+        if values["cone"] and values["cone"] not in CONE_OPTIONS and (entry is None or values["cone"] != entry["cone"]):
+            return invalid("Choose a cone from the list or leave it blank.")
         if len(values["notes"]) > 4000:
             return invalid("Notes can be up to 4,000 characters.")
         energy_wh = None
@@ -284,7 +328,10 @@ def create_app(data_dir=None, ingress_only=True):
             except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
                 return invalid("That photo couldn’t be read. Try a JPEG, PNG, WebP or HEIC.")
             photo_bytes = encoded.getvalue()
-        fields = (values["fired_on"], kiln["value"], schedule["value"] if schedule else "", values["notes"], energy_wh, values["cone"])
+        schedule_value = schedule["value"] if schedule else ""
+        if recorded or (entry is not None and schedule and entry["schedule_id"] == values["schedule_id"]):
+            schedule_value = entry["schedule"]
+        fields = (values["fired_on"], kiln["value"], schedule_value, values["notes"], energy_wh, values["cone"])
         with closing(db()) as conn, conn:
             if entry is None:
                 # An empty blob represents no photo, including on existing NOT NULL databases.

@@ -12,9 +12,13 @@
 - **Cards** shows a slightly larger thumbnail beside each entry.
 - **Grid** shows the largest images. In any view, select a photo for a closer look, then **Close** to return to your place.
 - Select **Edit** on a firing to change its details or attach its cone photo later. Leaving the photo field empty keeps the current photo.
-- To compare firings, choose a **Kiln**, a **Cone**, or both and select **Filter**. Enter leading zeros as written: **06** and **6** are different cones.
+- To compare firings, choose a **Kiln**, a **Cone**, or both. History updates as you select them. **06** and **6** are different cones.
 
 **Tip:** Add the cone number and shelf position to your notes, for example: “Cone 6, middle shelf, tip just above the base.”
+
+## Manage kilns and schedules
+
+Open **Manage** beside the history views. Rename a kiln to update its name on all its firings. Edit a schedule to use the new version on future firings without changing what was recorded on past firings.
 
 ## Back up your records
 

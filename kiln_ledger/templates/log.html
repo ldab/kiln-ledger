@@ -17,11 +17,21 @@
         </label>
       </div>
       <label>Cone <span class="optional">(optional)</span>
-        <input type="text" name="cone" maxlength="24" placeholder="e.g. 06 or 6" value="{{ form.get('cone', '') }}">
+        {% set current = form.get('cone', '') %}
+        <select name="cone">
+          <option value="">No cone</option>
+          {% if entry and entry.cone and entry.cone not in cones %}
+          <option value="{{ entry.cone }}"{% if current == entry.cone %} selected{% endif %}>{{ entry.cone }} (previously recorded)</option>
+          {% endif %}
+          {% for cone in cones %}<option value="{{ cone }}"{% if current == cone %} selected{% endif %}>{{ cone }}</option>{% endfor %}
+        </select>
       </label>
       <label>Schedule <span class="optional">(optional)</span>
         <select name="schedule_id" data-choice="schedule">
           <option value="">No schedule</option>
+          {% if entry and entry.schedule and not entry.schedule_id %}
+          <option value="recorded"{% if form.get('schedule_id') == 'recorded' %} selected{% endif %}>{{ entry.schedule|replace('\n', ' · ')|truncate(84, true) }} (original)</option>
+          {% endif %}
           {% for item in schedules %}<option value="{{ item.id }}"{% if form.get('schedule_id') == item.id %} selected{% endif %}>{{ item.value|replace('\n', ' · ')|truncate(100, true) }}</option>{% endfor %}
           <option value="add" hidden>Add schedule…</option>
         </select>

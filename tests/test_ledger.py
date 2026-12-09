@@ -218,6 +218,53 @@ class LedgerTest(unittest.TestCase):
         self.assertIn(b"No firings match these filters.", self.client.get("/?kiln=Big+kiln&cone=06").data)
         self.assertEqual(self.client.post("/firings", data={**form, "kiln_id": big, "cone": "X" * 25}).status_code, 400)
 
+    def test_manage_renames_kiln_without_rewriting_past_schedules(self):
+        kiln = self.add_choice(self.client, "kiln", "Main kiln")
+        self.add_choice(self.client, "kiln", "Other kiln")
+        schedule = self.add_choice(self.client, "schedule", "Old program\nHold 10")
+        self.assertEqual(self.submit(self.client, kiln, schedule).status_code, 303)
+        self.assertIn(b"Old program", self.client.get("/manage").data)
+
+        csrf = self.csrf(self.client)
+        kiln_url = f"/manage/kiln/{kiln}"
+        schedule_url = f"/manage/schedule/{schedule}"
+        self.assertEqual(self.client.post(kiln_url, data={"csrf": "bad", "value": "No"}).status_code, 403)
+        self.assertEqual(self.client.post(kiln_url, data={"csrf": csrf, "value": "other kiln"}).status_code, 409)
+        self.assertEqual(self.client.post(kiln_url, data={"csrf": csrf, "value": "Studio kiln"}).status_code, 303)
+        self.assertEqual(self.client.post(schedule_url, data={"csrf": csrf, "value": "New program\nHold 20"}).status_code, 303)
+        self.assertEqual(self.client.get(f"/manage/kiln/{schedule}").status_code, 404)
+
+        self.client = create_app(self.data.name, ingress_only=False).test_client()
+        self.assertNotIn(b"Old program", self.client.get("/manage").data)
+        old = self.client.get("/?kiln=Studio+kiln").data
+        self.assertIn(b"Studio kiln", old)
+        self.assertIn(b"Old program", old)
+        self.assertNotIn(b"New program", old)
+        edit = self.client.get("/firings/1/edit").data
+        self.assertIn(b'value="recorded" selected', edit)
+        form = {"csrf": self.csrf(self.client), "kiln_id": kiln, "schedule_id": "recorded",
+                "notes": "Only notes changed", "fired_on": "2026-12-09", "cone": "06"}
+        self.assertEqual(self.client.post("/firings/1/edit", data=form).status_code, 303)
+        self.assertEqual(self.client.post("/firings", data=form).status_code, 400)
+        self.assertEqual(self.submit(self.client, kiln, schedule).status_code, 303)
+        with sqlite3.connect(Path(self.data.name) / "kiln-ledger.sqlite3") as db:
+            self.assertEqual(db.execute("SELECT kiln, schedule FROM firings ORDER BY id").fetchall(),
+                             [("Studio kiln", "Old program\nHold 10"), ("Studio kiln", "New program\nHold 20")])
+
+    def test_cone_dropdown_preserves_a_legacy_label(self):
+        log = self.client.get("/log").data
+        self.assertIn(b'<select name="cone">', log)
+        self.assertIn(b'<option value="06">06</option>', log)
+        self.assertIn(b'<option value="6">6</option>', log)
+        kiln = self.add_choice(self.client, "kiln", "Studio kiln")
+        self.assertEqual(self.submit(self.client, kiln).status_code, 303)
+        with sqlite3.connect(Path(self.data.name) / "kiln-ledger.sqlite3") as db:
+            db.execute("UPDATE firings SET cone = 'Legacy label' WHERE id = 1")
+        self.assertIn(b'value="Legacy label" selected', self.client.get("/firings/1/edit").data)
+        form = {"csrf": self.csrf(self.client), "kiln_id": kiln, "fired_on": "2026-12-09", "cone": "Legacy label"}
+        self.assertEqual(self.client.post("/firings/1/edit", data=form).status_code, 303)
+        self.assertEqual(self.client.post("/firings", data=form).status_code, 400)
+
     def test_ingress_prefix_and_peer(self):
         c = create_app(self.data.name, ingress_only=True).test_client()
         prefix = "/api/hassio_ingress/demo_ab-123"

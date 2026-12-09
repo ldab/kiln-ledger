@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- Apply history filters as soon as a kiln or cone is selected.
+- Select cone numbers from a dropdown. Previously recorded custom labels remain available on those firings.
+- Add a small Manage page for renaming kilns and editing saved schedules without rewriting past schedules.
+
 ## 0.6.0
 
 - Record an optional cone on new or existing firings, and combine the kiln and cone filters in history.

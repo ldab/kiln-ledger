@@ -16,7 +16,7 @@ Select **Log firing**, choose a kiln and firing date, then select **Save firing*
 
 You can attach an Orton witness cone photo when you log the firing or choose **Edit** in history to add it later.
 
-Choose **List** for the most compact history, **Cards** for slightly larger thumbnails, or **Grid** for the largest pictures. Choose a kiln, a cone, or both and select **Filter** to compare matching firings over time.
+Choose **List** for the most compact history, **Cards** for slightly larger thumbnails, or **Grid** for the largest pictures. Choose a kiln, a cone, or both to compare matching firings over time. **Manage** lets you rename kilns and edit saved schedules.
 
 <img src="docs/assets/firing-history.png" width="640" alt="Example Kiln Ledger history showing witness cone photos for two kilns">
 

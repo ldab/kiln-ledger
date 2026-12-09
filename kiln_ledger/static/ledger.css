@@ -69,3 +69,8 @@ nav.pages { display: flex; gap: 12px; margin-top: 12px; }
 .cards .photo-missing { min-height: 82px; }
 .grid .photo-missing { min-height: 96px; }
 .edit-firing { display: inline-flex; min-height: 36px; align-items: center; font-size: 14px; }
+
+.manage-link { display: inline-flex; align-items: center; padding: 0 6px; min-height: 44px; font-size: 14px; }
+.manage-list { padding: 0; list-style: none; margin: 4px 0 0; }
+.manage-list li { border-top: 1px solid var(--divider-color); }
+.manage-list a { display: flex; justify-content: space-between; align-items: center; min-height: 44px; gap: 12px; padding: 8px 0; overflow-wrap: anywhere; }

@@ -27,6 +27,12 @@ async function smallerPhoto(file) {
   }
 }
 
+const filter = document.querySelector("form.filter");
+if (filter && typeof filter.requestSubmit === "function") {
+  filter.querySelector('button[type="submit"]').hidden = true;
+  filter.addEventListener("change", () => filter.requestSubmit());
+}
+
 const form = document.getElementById("firing");
 if (form && "FormDataEvent" in window && typeof form.requestSubmit === "function") {
   let ready = false;
