@@ -20,6 +20,11 @@
 
 Open **Manage** beside the history views. Rename a kiln to update its name on all its firings. Edit a schedule to use the new version on future firings without changing what was recorded on past firings.
 
+## Remove an entry
+
+- On a firing’s **Edit** screen, choose **Delete firing** and confirm. This removes that firing and its photo permanently.
+- To remove a kiln or schedule from the new firing dropdown, go to **Manage**, open it, and choose **Remove saved kiln** or **Remove saved schedule**. Past firings and their photos remain available.
+
 ## Back up your records
 
 Include **Kiln Ledger** under **Apps** in your Home Assistant backup. That saves both the firings and the photos. Selecting only **Local apps** backs up the app’s source files, not its records.

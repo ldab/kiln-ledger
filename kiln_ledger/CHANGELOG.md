@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0
+
+- Delete a firing and its photo from its edit screen, with confirmation.
+- Remove saved kilns and schedules from Manage without changing previous firings.
+
 ## 0.7.1
 
 - Refine the history layout and light/dark styling. Keep cone photos uncropped, group view controls, and make the metadata easier to scan.

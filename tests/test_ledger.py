@@ -281,6 +281,57 @@ class LedgerTest(unittest.TestCase):
         self.assertIn(">Cone 5½<", high)
         self.assertNotIn(">Cone 05½<", high)
 
+    def test_delete_firing_requires_post_and_token_and_does_not_reuse_id(self):
+        kiln = self.add_choice(self.client, "kiln", "Studio kiln")
+        self.assertEqual(self.submit(self.client, kiln).status_code, 303)
+        path = "/firings/1/delete"
+        self.assertIn(path.encode(), self.client.get("/firings/1/edit").data)
+        self.assertIn(b"Delete firing?", self.client.get(path).data)
+        self.assertEqual(self.client.get("/photos/1").status_code, 200)
+        self.assertEqual(self.client.post(path, data={"csrf": "bad"}).status_code, 403)
+        self.assertEqual(self.client.get("/photos/1").status_code, 200)
+
+        token = self.csrf(self.client)
+        self.assertEqual(self.client.post(path, data={"csrf": token}).status_code, 303)
+        self.assertEqual(self.client.get("/photos/1").status_code, 404)
+        self.assertEqual(self.client.get("/firings/1/edit").status_code, 404)
+        self.assertEqual(self.submit(self.client, kiln).status_code, 303)
+        self.assertEqual(self.client.post(path, data={"csrf": token}).status_code, 404)
+        self.assertEqual(self.client.get("/photos/2").status_code, 200)
+
+    def test_remove_saved_choices_keeps_history_and_allows_edit_without_choices(self):
+        kiln = self.add_choice(self.client, "kiln", "Studio kiln")
+        schedule = self.add_choice(self.client, "schedule", "Cone 6 program")
+        self.assertEqual(self.submit(self.client, kiln, schedule).status_code, 303)
+        token = self.csrf(self.client)
+        for kind, choice in (("schedule", schedule), ("kiln", kiln)):
+            path = f"/manage/{kind}/{choice}/delete"
+            self.assertIn(path.encode(), self.client.get(f"/manage/{kind}/{choice}").data)
+            self.assertIn(b"Past firings stay unchanged.", self.client.get(path).data)
+            self.assertEqual(self.client.post(path, data={"csrf": "bad"}).status_code, 403)
+            self.assertEqual(self.client.post(path, data={"csrf": token}).status_code, 303)
+
+        self.client = create_app(self.data.name, ingress_only=False).test_client()
+        self.assertNotIn(b"Studio kiln", self.client.get("/manage").data)
+        new = self.client.get("/log").data
+        self.assertNotIn(b"Studio kiln", new)
+        self.assertNotIn(b"Cone 6 program", new)
+        history = self.client.get("/?kiln=Studio+kiln").data
+        self.assertIn(b'<option value="Studio kiln" selected>', history)
+        self.assertIn(b"Cone 6 program", history)
+        self.assertNotIn(b'/log?kiln_id=', history)
+        edit = self.client.get("/firings/1/edit").data
+        self.assertEqual(edit.count(b'value="recorded" selected'), 2)
+        self.assertNotIn(b'id="save-firing" disabled', edit)
+        data = {"csrf": self.csrf(self.client), "kiln_id": "recorded", "schedule_id": "recorded",
+                "notes": "Still editable", "fired_on": "2026-12-09"}
+        self.assertEqual(self.client.post("/firings/1/edit", data=data).status_code, 303)
+        self.assertEqual(self.client.post("/firings", data=data).status_code, 400)
+        self.assertEqual(self.client.get("/photos/1").status_code, 200)
+        self.assertIn(b"Still editable", self.client.get("/?kiln=Studio+kiln").data)
+        self.assertGreater(int(self.add_choice(self.client, "schedule", "New program")), int(schedule))
+        self.assertEqual(self.client.post(f"/manage/schedule/{schedule}/delete", data=data).status_code, 404)
+
     def test_ingress_prefix_and_peer(self):
         c = create_app(self.data.name, ingress_only=True).test_client()
         prefix = "/api/hassio_ingress/demo_ab-123"

@@ -24,7 +24,7 @@
       <label for="filter">Kiln</label>
       <select id="filter" name="kiln">
         <option value="">All kilns</option>
-        {% for k in kilns %}<option value="{{ k.value }}"{% if selected_kiln == k.id %} selected{% endif %}>{{ k.value }}</option>{% endfor %}
+        {% for k in kilns %}<option value="{{ k.value }}"{% if k.value|lower == kiln|lower %} selected{% endif %}>{{ k.value }}</option>{% endfor %}
       </select>
       </div>
       <div class="filter-field">

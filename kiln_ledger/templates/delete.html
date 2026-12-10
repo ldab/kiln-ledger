@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+  <section class="panel">
+    <h1>{{ title }}?</h1>
+    <p><strong>{{ label }}</strong></p>
+    <p>{{ detail }}</p>
+    {% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
+    <form method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="dialog-actions">
+        <a class="button" href="{{ cancel }}">Cancel</a>
+        <button class="danger" type="submit">{{ title }}</button>
+      </div>
+    </form>
+  </section>
+{% endblock %}

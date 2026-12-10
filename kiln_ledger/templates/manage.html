@@ -15,6 +15,7 @@
       {% endif %}
       <button class="primary" type="submit">Save changes</button>
     </form>
+    <p class="remove-action"><a class="error" href="{{ url_for('delete_choice', kind=item.kind, entry_id=item.id) }}">Remove saved {{ item.kind }}</a></p>
   </section>
   {% else %}
   <header class="history-heading"><h1>Manage</h1><a class="button" href="{{ url_for('index') }}">Back to history</a></header>

@@ -113,12 +113,29 @@ def create_app(data_dir=None, ingress_only=True):
         except (ValueError, TypeError):
             return None
 
+    def next_id(conn, table):
+        # Called with the write lock held. IDs in old links must not target new rows.
+        return conn.execute(f"""
+            SELECT max(COALESCE(max(id), 0), COALESCE(
+                (SELECT CAST(value AS INTEGER) FROM metadata WHERE key = ?), 0)) + 1
+            FROM {table}
+        """, (f"deleted_{table}_id",)).fetchone()[0]
+
+    def delete_row(table, entry_id):
+        with closing(db()) as conn, conn:
+            if not conn.execute(f"DELETE FROM {table} WHERE id = ?", (entry_id,)).rowcount:
+                abort(404)
+            conn.execute("""
+                INSERT INTO metadata (key, value) VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = max(CAST(metadata.value AS INTEGER), ?)
+            """, (f"deleted_{table}_id", entry_id, entry_id))
+
     def get_firing(entry_id):
         if not 0 < entry_id <= 2**63 - 1:
             abort(404)
         with closing(db()) as conn:
             row = conn.execute("""
-                SELECT f.id, f.fired_on, f.notes, f.energy_wh, f.cone, f.schedule, length(f.photo) > 0 AS has_photo,
+                SELECT f.id, f.fired_on, f.kiln, f.notes, f.energy_wh, f.cone, f.schedule, length(f.photo) > 0 AS has_photo,
                        k.id AS kiln_id, s.id AS schedule_id
                 FROM firings f
                 LEFT JOIN choices k ON k.kind = 'kiln' AND k.value = f.kiln
@@ -137,6 +154,8 @@ def create_app(data_dir=None, ingress_only=True):
             }
         if form is None and entry is not None:
             form = dict(entry)
+            if entry["kiln_id"] is None:
+                form["kiln_id"] = "recorded"
             if entry["schedule"] and entry["schedule_id"] is None:
                 form["schedule_id"] = "recorded"
             form["energy_kwh"] = "" if entry["energy_wh"] is None else format_kwh(entry["energy_wh"])
@@ -193,7 +212,14 @@ def create_app(data_dir=None, ingress_only=True):
         with closing(db()) as conn:
             rows = conn.execute(query + " ORDER BY fired_on DESC, id DESC LIMIT 25 OFFSET ?",
                                 (*args, (page - 1) * 24)).fetchall()
-            kilns = conn.execute("SELECT id, value FROM choices WHERE kind = 'kiln' ORDER BY value").fetchall()
+            kilns = conn.execute("""
+                SELECT id, value FROM choices WHERE kind = 'kiln'
+                UNION ALL
+                SELECT NULL, min(f.kiln) FROM firings f
+                WHERE NOT EXISTS (SELECT 1 FROM choices WHERE kind = 'kiln' AND value = f.kiln)
+                GROUP BY f.kiln COLLATE NOCASE
+                ORDER BY value COLLATE NOCASE
+            """).fetchall()
             cones = [row[0] for row in conn.execute("""
                 SELECT min(cone) FROM firings WHERE cone <> ''
                 GROUP BY cone COLLATE NOCASE ORDER BY min(cone) COLLATE NOCASE
@@ -214,6 +240,24 @@ def create_app(data_dir=None, ingress_only=True):
     @app.get("/firings/<int:entry_id>/edit")
     def edit_firing(entry_id):
         return render_log(entry=get_firing(entry_id))
+
+    def confirm_delete(table, entry_id, title, label, detail, cancel, done):
+        error = None
+        if request.method == "POST":
+            if valid_token():
+                delete_row(table, entry_id)
+                return redirect(done, code=303)
+            error = "This form expired. Reload the page and try again."
+        return render_template("delete.html", title=title, label=label, detail=detail,
+                               csrf=token(), cancel=cancel, error=error), 403 if error else 200
+
+    @app.route("/firings/<int:entry_id>/delete", methods=("GET", "POST"))
+    def delete_firing(entry_id):
+        entry = get_firing(entry_id)
+        return confirm_delete("firings", entry_id, "Delete firing",
+                              f"{entry['kiln']} · {entry['fired_on']}",
+                              "This permanently removes the firing and its cone photo, if it has one.",
+                              url_for("edit_firing", entry_id=entry_id), url_for("index"))
 
     @app.get("/manage")
     def manage():
@@ -252,6 +296,19 @@ def create_app(data_dir=None, ingress_only=True):
                 conn.execute("UPDATE firings SET kiln = ? WHERE kiln = ? COLLATE NOCASE", (value, item["value"]))
         return redirect(url_for("manage"), code=303)
 
+    @app.route("/manage/<kind>/<int:entry_id>/delete", methods=("GET", "POST"))
+    def delete_choice(kind, entry_id):
+        if kind not in CHOICE_LIMITS or not choice_id(entry_id):
+            abort(404)
+        with closing(db()) as conn:
+            item = conn.execute("SELECT value FROM choices WHERE kind = ? AND id = ?", (kind, entry_id)).fetchone()
+        if item is None:
+            abort(404)
+        return confirm_delete("choices", entry_id, f"Remove saved {kind}",
+                              item["value"].splitlines()[0],
+                              f"This removes the {kind} from the new firing dropdown. Past firings stay unchanged.",
+                              url_for("edit_choice", kind=kind, entry_id=entry_id), url_for("manage"))
+
     @app.post("/choices/<kind>")
     def add_choice(kind):
         if kind not in CHOICE_LIMITS:
@@ -268,7 +325,9 @@ def create_app(data_dir=None, ingress_only=True):
         if not value or len(value) > limit:
             return error(f"Enter a {kind} of at most {limit} characters.", 400)
         with closing(db()) as conn, conn:
-            conn.execute("INSERT OR IGNORE INTO choices (kind, value) VALUES (?, ?)", (kind, value))
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("INSERT OR IGNORE INTO choices (id, kind, value) VALUES (?, ?, ?)",
+                         (next_id(conn, "choices"), kind, value))
             saved = conn.execute("SELECT id, value FROM choices WHERE kind = ? AND value = ?", (kind, value)).fetchone()
         if wants_json:
             return jsonify(id=str(saved["id"]), value=saved["value"])
@@ -285,7 +344,9 @@ def create_app(data_dir=None, ingress_only=True):
         def invalid(message, status=400):
             return render_log(values, message, status, entry)
 
-        values["kiln_id"] = choice_id(request.form.get("kiln_id"))
+        kiln_field = request.form.get("kiln_id")
+        recorded_kiln = kiln_field == "recorded" and entry is not None and entry["kiln_id"] is None
+        values["kiln_id"] = "recorded" if recorded_kiln else choice_id(kiln_field)
         schedule_field = request.form.get("schedule_id", "")
         recorded = (schedule_field == "recorded" and entry is not None
                     and entry["schedule"] and entry["schedule_id"] is None)
@@ -299,7 +360,7 @@ def create_app(data_dir=None, ingress_only=True):
         with closing(db()) as conn:
             kiln = conn.execute("SELECT value FROM choices WHERE kind = 'kiln' AND id = ?", (values["kiln_id"],)).fetchone()
             schedule = conn.execute("SELECT value FROM choices WHERE kind = 'schedule' AND id = ?", (values["schedule_id"],)).fetchone()
-        if kiln is None:
+        if kiln is None and not recorded_kiln:
             return invalid("Choose a saved kiln or add one first.")
         if schedule_field and schedule is None and not recorded:
             return invalid("Choose a saved schedule or leave it blank.")
@@ -337,12 +398,14 @@ def create_app(data_dir=None, ingress_only=True):
         schedule_value = schedule["value"] if schedule else ""
         if recorded or (entry is not None and schedule and entry["schedule_id"] == values["schedule_id"]):
             schedule_value = entry["schedule"]
-        fields = (values["fired_on"], kiln["value"], schedule_value, values["notes"], energy_wh, values["cone"])
+        kiln_value = entry["kiln"] if recorded_kiln else kiln["value"]
+        fields = (values["fired_on"], kiln_value, schedule_value, values["notes"], energy_wh, values["cone"])
         with closing(db()) as conn, conn:
             if entry is None:
                 # An empty blob represents no photo, including on existing NOT NULL databases.
-                conn.execute("INSERT INTO firings (fired_on, kiln, schedule, notes, energy_wh, cone, photo) VALUES (?,?,?,?,?,?,?)",
-                             (*fields, photo_bytes or b""))
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute("INSERT INTO firings (id, fired_on, kiln, schedule, notes, energy_wh, cone, photo) VALUES (?,?,?,?,?,?,?,?)",
+                             (next_id(conn, "firings"), *fields, photo_bytes or b""))
             else:
                 conn.execute("""
                     UPDATE firings SET fired_on = ?, kiln = ?, schedule = ?, notes = ?,

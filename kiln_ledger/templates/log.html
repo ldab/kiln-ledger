@@ -11,6 +11,9 @@
         <label>Kiln
           <select name="kiln_id" data-choice="kiln" required>
             <option value="">Select kiln</option>
+            {% if entry and not entry.kiln_id %}
+            <option value="recorded"{% if form.get('kiln_id') == 'recorded' %} selected{% endif %}>{{ entry.kiln }} (original)</option>
+            {% endif %}
             {% for item in kilns %}<option value="{{ item.id }}"{% if form.get('kiln_id') == item.id %} selected{% endif %}>{{ item.value }}</option>{% endfor %}
             <option value="add" hidden>Add kiln…</option>
           </select>
@@ -43,8 +46,9 @@
         <input type="file" name="photo" accept="image/*,.heic,.heif">
       </label>
       <label>Notes <span class="optional">(optional)</span><textarea name="notes" rows="2" maxlength="4000">{{ form.get('notes', '') }}</textarea></label>
-      <button type="submit" id="save-firing"{% if not kilns %} disabled{% endif %}>{{ 'Save changes' if entry else 'Save firing' }}</button>
+      <button type="submit" id="save-firing"{% if not kilns and not entry %} disabled{% endif %}>{{ 'Save changes' if entry else 'Save firing' }}</button>
     </form>
+    {% if entry %}<p class="remove-action"><a class="error" href="{{ url_for('delete_firing', entry_id=entry.id) }}">Delete firing</a></p>{% endif %}
   </section>
   {% for kind in ('kiln', 'schedule') %}
   <dialog id="add-{{ kind }}" aria-labelledby="add-{{ kind }}-title">

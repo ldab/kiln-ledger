@@ -92,3 +92,7 @@ nav.pages { display: flex; gap: 12px; margin-top: 12px; }
   .filter label { flex: none; }
   .filter select { flex: 1; width: 0; max-width: 100%; }
 }
+
+.remove-action { margin: 12px 0 0; font-size: 14px; }
+.remove-action a { display: inline-flex; min-height: 44px; align-items: center; }
+button.danger { color: var(--error-color); border-color: currentColor; }
